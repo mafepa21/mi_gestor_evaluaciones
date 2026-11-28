@@ -1,6 +1,26 @@
 import SwiftUI
 import MiGestorKit
 
+/// Grupo de trabajo del alumno abierto, para «Aplicar al equipo» del cronómetro.
+struct RubricTeam: Equatable {
+    let name: String
+    let teammates: [RubricTeammate]
+}
+
+struct RubricTeammate: Equatable, Identifiable {
+    let id: Int64
+    let name: String
+}
+
+/// Lo que necesita el cronómetro para pasar su tiempo al resto del equipo.
+struct RubricTeamTiming {
+    let team: RubricTeam
+    /// Tiempos que ya tenían los compañeros en este criterio.
+    let previousTimes: () async -> [Int64: Double]
+    /// Guarda el tiempo a los compañeros; devuelve los ids que fallaron.
+    let apply: (Double) async -> [Int64]
+}
+
 /// Criterio de rúbrica con dibujos por nivel (`visual_key`) y/o cronómetro
 /// (`timing_config`). Los criterios sin nada de eso siguen en `RubricCriterionRow`.
 ///
@@ -20,6 +40,8 @@ struct RubricVisualCriterionRow: View {
     /// Tiempo del cronómetro: el ViewModel pone el nivel según los cortes.
     var onMeasure: (Double) -> Void = { _ in }
     var onClearMeasure: () -> Void = {}
+    /// Solo en criterios con cronómetro y si el alumno está en un grupo de trabajo.
+    var teamTiming: RubricTeamTiming? = nil
 
     @State private var selectionTick = 0
 
@@ -59,7 +81,8 @@ struct RubricVisualCriterionRow: View {
                     selectedLevelId: selectedLevelId,
                     measuredSeconds: measuredSeconds,
                     onMeasure: onMeasure,
-                    onClear: onClearMeasure
+                    onClear: onClearMeasure,
+                    teamTiming: teamTiming
                 )
             }
             ViewThatFits(in: .horizontal) {
@@ -170,11 +193,26 @@ private struct RubricStopwatchPanel: View {
     let measuredSeconds: Double?
     let onMeasure: (Double) -> Void
     let onClear: () -> Void
+    let teamTiming: RubricTeamTiming?
 
     @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 40
     @State private var startedAt: Date?
     @State private var pendingSeconds: Double?
     @State private var confirmingClear = false
+    @State private var teamPrompt: TeamPrompt?
+    @State private var isApplyingToTeam = false
+    @State private var teamResult: TeamResult?
+
+    private struct TeamPrompt {
+        let seconds: Double
+        let replaced: [(name: String, seconds: Double)]
+    }
+
+    private struct TeamResult: Equatable {
+        let seconds: Double
+        let applied: Int
+        let failedNames: [String]
+    }
 
     private var isRunning: Bool { startedAt != nil }
 
@@ -203,6 +241,104 @@ private struct RubricStopwatchPanel: View {
             Button("Borrar tiempo", role: .destructive, action: onClear)
         } message: {
             Text("El nivel elegido se queda; puedes cambiarlo a mano.")
+        }
+        .confirmationDialog(
+            "¿Aplicar el tiempo al equipo?",
+            isPresented: Binding(get: { teamPrompt != nil }, set: { if !$0 { teamPrompt = nil } }),
+            titleVisibility: .visible
+        ) {
+            if let teamPrompt, let teamTiming {
+                Button("Aplicar a \(teamTiming.team.teammates.count)") { applyToTeam(teamPrompt.seconds) }
+            }
+            Button("Cancelar", role: .cancel) { teamPrompt = nil }
+        } message: {
+            if let teamPrompt {
+                Text(teamPromptMessage(teamPrompt))
+            }
+        }
+        .appOnChange(of: measuredSeconds) { _ in teamResult = nil }
+    }
+
+    private var selectedLevelName: String? {
+        levels.first { $0.id == selectedLevelId }.map { RubricsStyle.cleanLevelTitle($0.name) }
+    }
+
+    private func teamPromptMessage(_ prompt: TeamPrompt) -> String {
+        guard let teamTiming else { return "" }
+        let names = ListFormatter.localizedString(byJoining: teamTiming.team.teammates.map(\.name))
+        let level = selectedLevelName.map { " (\($0))" } ?? ""
+        var text = "Poner \(Self.format(prompt.seconds))\(level) a \(names). Se guarda ya; sus otros criterios no cambian."
+        for item in prompt.replaced {
+            text += "\n\(item.name) tenía \(Self.format(item.seconds)): se sustituye."
+        }
+        return text
+    }
+
+    @ViewBuilder
+    private var teamControl: some View {
+        if let teamTiming, let measuredSeconds, !isRunning {
+            VStack(spacing: 6) {
+                Button {
+                    prepareTeamPrompt(measuredSeconds, teamTiming: teamTiming)
+                } label: {
+                    if isApplyingToTeam {
+                        ProgressView().controlSize(.small)
+                            .accessibilityLabel("Guardando el tiempo del equipo")
+                    } else {
+                        Label("Aplicar al equipo (\(teamTiming.team.teammates.count))", systemImage: "person.3.fill")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(isApplyingToTeam)
+                .help("Pone este tiempo a \(teamTiming.team.name)")
+
+                if let teamResult, teamResult.seconds == measuredSeconds {
+                    if teamResult.failedNames.isEmpty {
+                        Label("Aplicado a \(teamResult.applied) compañeros", systemImage: "checkmark.circle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(EvaluationDesign.success)
+                    } else {
+                        Label("No se guardó en \(ListFormatter.localizedString(byJoining: teamResult.failedNames))",
+                              systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+        }
+    }
+
+    private func prepareTeamPrompt(_ seconds: Double, teamTiming: RubricTeamTiming) {
+        Task { @MainActor in
+            let previous = await teamTiming.previousTimes()
+            let replaced = teamTiming.team.teammates.compactMap { mate -> (name: String, seconds: Double)? in
+                guard let old = previous[mate.id], old != seconds else { return nil }
+                return (mate.name, old)
+            }
+            teamPrompt = TeamPrompt(seconds: seconds, replaced: replaced)
+        }
+    }
+
+    private func applyToTeam(_ seconds: Double) {
+        guard let teamTiming else { return }
+        teamPrompt = nil
+        isApplyingToTeam = true
+        Task { @MainActor in
+            let failed = Set(await teamTiming.apply(seconds))
+            let mates = teamTiming.team.teammates
+            let result = TeamResult(
+                seconds: seconds,
+                applied: mates.count - mates.filter { failed.contains($0.id) }.count,
+                failedNames: mates.filter { failed.contains($0.id) }.map(\.name)
+            )
+            isApplyingToTeam = false
+            teamResult = result
+            AppleInteractionFeedback.play(result.failedNames.isEmpty ? .success : .warning)
+            let announcement = result.failedNames.isEmpty
+                ? "Aplicado a \(result.applied) compañeros"
+                : "No se guardó en \(ListFormatter.localizedString(byJoining: result.failedNames))"
+            AccessibilityNotification.Announcement(announcement).post()
         }
     }
 
@@ -234,6 +370,8 @@ private struct RubricStopwatchPanel: View {
                 }
             }
             .controlSize(.large)
+
+            teamControl
         }
         .padding(14)
         .frame(minWidth: 220)

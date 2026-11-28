@@ -778,7 +778,8 @@ struct RubricEvaluationView: View {
                             },
                             onClearMeasure: {
                                 bridge.rubricEvaluationViewModel.clearMeasurement(criterionId: criterionId)
-                            }
+                            },
+                            teamTiming: teamTiming(for: criterion.criterion)
                         )
                         .id(criterionId)
                     } else {
@@ -800,6 +801,24 @@ struct RubricEvaluationView: View {
                 }
             }
         }
+    }
+
+    /// «Aplicar al equipo»: solo en criterios con cronómetro y si el alumno tiene grupo de trabajo.
+    private func teamTiming(for criterion: RubricCriterion) -> RubricTeamTiming? {
+        guard criterion.timingConfig != nil,
+              let team = bridge.rubricTeam(for: state.studentId, columnId: state.columnId) else { return nil }
+        let criterionId = criterion.id
+        let evaluationId = state.evaluationId
+        let studentIds = team.teammates.map(\.id)
+        return RubricTeamTiming(
+            team: team,
+            previousTimes: {
+                await bridge.rubricMeasuredTimes(studentIds: studentIds, evaluationId: evaluationId, criterionId: criterionId)
+            },
+            apply: { seconds in
+                await bridge.applyRubricMeasurementToTeam(criterionId: criterionId, seconds: seconds, studentIds: studentIds)
+            }
+        )
     }
 
     private func closeRubric() {

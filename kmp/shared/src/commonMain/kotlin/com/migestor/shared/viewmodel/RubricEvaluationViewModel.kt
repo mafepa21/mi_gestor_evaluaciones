@@ -226,6 +226,85 @@ class RubricEvaluationViewModel(
         }
     }
 
+    /**
+     * Tiempo de equipo: pone [seconds] y su nivel en el criterio [criterionId] a cada alumno de
+     * [studentIds] y lo guarda ya. Solo cambia ese criterio: los demás niveles, sus tiempos y el
+     * texto de evidencia de cada alumno se conservan. El alumno abierto se salta (se guarda con su
+     * propio Guardar). [onComplete] recibe los ids que no se pudieron guardar (hilo de fondo).
+     */
+    fun applyMeasurementToStudents(
+        criterionId: Long,
+        seconds: Double,
+        studentIds: List<Long>,
+        onComplete: (List<Long>) -> Unit,
+    ) {
+        val state = _uiState.value
+        val rubricDetail = state.rubricDetail
+        val criterion = rubricDetail?.criteria?.firstOrNull { it.criterion.id == criterionId }
+        val level = criterion?.let { RubricTiming.parse(it.criterion.timingConfig)?.levelFor(seconds, it.levels) }
+        val targets = studentIds.distinct().filter { it != state.studentId }
+        if (rubricDetail == null || level == null || targets.isEmpty()) {
+            onComplete(if (level == null) targets else emptyList())
+            return
+        }
+        scope.launch {
+            val failed = mutableListOf<Long>()
+            val classId = if (state.classId > 0) state.classId
+                else runCatching { evaluationsRepository.getEvaluation(state.evaluationId)?.classId }.getOrNull() ?: 0L
+            val columnId = state.columnId?.takeIf { it.isNotBlank() }
+                ?: runCatching { notebookRepository.getColumnIdForEvaluation(state.evaluationId) }.getOrNull()
+                ?: "eval_${state.evaluationId}"
+            for (studentId in targets) {
+                try {
+                    require(classId > 0) { "Sin clase" }
+                    val grade = notebookRepository.getGradeForColumn(studentId, columnId)
+                    val previous = grade?.rubricSelections?.takeIf { it.isNotBlank() }?.let { parseRubricSelections(it) }
+                        ?: rubricsRepository.listRubricAssessments(studentId, state.evaluationId)
+                            .associate { it.criterionId to it.levelId }
+                    val selections = previous + (criterionId to level.id)
+                    val score = kotlin.math.round(rubricDetail.calculateScore(selections) * 100) / 100.0
+                    notebookRepository.upsertGrade(
+                        classId = classId,
+                        studentId = studentId,
+                        columnId = columnId,
+                        evaluationId = state.evaluationId,
+                        numericValue = score,
+                        rubricSelections = selections.entries.joinToString(",") { "${it.key}:${it.value}" },
+                        evidence = null, // null conserva el texto que ya tuviera
+                    )
+                    // Con el mismo nivel, la fila conserva su tiempo (upsertRubricAssessment).
+                    selections.forEach { (cId, lId) ->
+                        rubricsRepository.saveRubricAssessment(
+                            studentId = studentId,
+                            evaluationId = state.evaluationId,
+                            criterionId = cId,
+                            levelId = lId,
+                        )
+                    }
+                    rubricsRepository.saveRubricAssessmentMeasurement(
+                        studentId = studentId,
+                        evaluationId = state.evaluationId,
+                        criterionId = criterionId,
+                        measuredValue = seconds,
+                    )
+                    RubricEvaluationBus.emit(
+                        RubricEvaluationSavedEvent(
+                            studentId = studentId,
+                            rubricId = rubricDetail.rubric.id,
+                            selectedLevels = selections,
+                            score = score,
+                            columnId = columnId,
+                        )
+                    )
+                } catch (e: Exception) {
+                    failed += studentId
+                }
+            }
+            NotebookRefreshBus.emitRefresh()
+            onComplete(failed)
+        }
+    }
+
     private fun measuredValuesOf(assessments: List<RubricAssessment>): Map<Long, Double> =
         assessments.mapNotNull { a -> a.measuredValue?.let { a.criterionId to it } }.toMap()
 

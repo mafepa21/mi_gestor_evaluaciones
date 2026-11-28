@@ -296,6 +296,8 @@ class RubricEvaluationViewModel(
                             columnId = columnId,
                         )
                     )
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     failed += studentId
                 }

@@ -248,7 +248,9 @@ private struct RubricStopwatchPanel: View {
             titleVisibility: .visible
         ) {
             if let teamPrompt, let teamTiming {
-                Button("Aplicar a \(teamTiming.team.teammates.count)") { applyToTeam(teamPrompt.seconds) }
+                Button("Aplicar \(Self.format(teamPrompt.seconds)) a \(Self.mates(teamTiming.team.teammates.count))") {
+                    applyToTeam(teamPrompt.seconds)
+                }
             }
             Button("Cancelar", role: .cancel) { teamPrompt = nil }
         } message: {
@@ -265,11 +267,19 @@ private struct RubricStopwatchPanel: View {
 
     private func teamPromptMessage(_ prompt: TeamPrompt) -> String {
         guard let teamTiming else { return "" }
-        let names = ListFormatter.localizedString(byJoining: teamTiming.team.teammates.map(\.name))
+        let mates = teamTiming.team.teammates
+        // Con muchos nombres el diálogo se corta (sobre todo en iPhone y macOS): se resume.
+        let who = mates.count <= 4
+            ? ListFormatter.localizedString(byJoining: mates.map(\.name))
+            : "los \(mates.count) compañeros de \(teamTiming.team.name)"
         let level = selectedLevelName.map { " (\($0))" } ?? ""
-        var text = "Poner \(Self.format(prompt.seconds))\(level) a \(names). Se guarda ya; sus otros criterios no cambian."
-        for item in prompt.replaced {
-            text += "\n\(item.name) tenía \(Self.format(item.seconds)): se sustituye."
+        var text = "Poner \(Self.format(prompt.seconds))\(level) a \(who). Se guarda ya; sus otros criterios no cambian."
+        if prompt.replaced.count > 2 {
+            text += "\n\(prompt.replaced.count) ya tenían otro tiempo: se sustituye."
+        } else {
+            for item in prompt.replaced {
+                text += "\n\(item.name) tenía \(Self.format(item.seconds)): se sustituye."
+            }
         }
         return text
     }
@@ -277,33 +287,49 @@ private struct RubricStopwatchPanel: View {
     @ViewBuilder
     private var teamControl: some View {
         if let teamTiming, let measuredSeconds, !isRunning {
-            VStack(spacing: 6) {
+            VStack(spacing: 8) {
                 Button {
                     prepareTeamPrompt(measuredSeconds, teamTiming: teamTiming)
                 } label: {
-                    if isApplyingToTeam {
-                        ProgressView().controlSize(.small)
-                            .accessibilityLabel("Guardando el tiempo del equipo")
-                    } else {
-                        Label("Aplicar al equipo (\(teamTiming.team.teammates.count))", systemImage: "person.3.fill")
+                    HStack(spacing: 8) {
+                        if isApplyingToTeam {
+                            ProgressView().controlSize(.small)
+                            Text("Guardando…")
+                        } else {
+                            Label("Aplicar al equipo (\(teamTiming.team.teammates.count))", systemImage: "person.3.fill")
+                        }
                     }
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.large)
                 .disabled(isApplyingToTeam)
+                .accessibilityLabel(isApplyingToTeam
+                    ? "Guardando el tiempo del equipo"
+                    : "Aplicar al equipo, \(Self.mates(teamTiming.team.teammates.count))")
                 .help("Pone este tiempo a \(teamTiming.team.name)")
 
                 if let teamResult, teamResult.seconds == measuredSeconds {
-                    if teamResult.failedNames.isEmpty {
-                        Label("Aplicado a \(teamResult.applied) compañeros", systemImage: "checkmark.circle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(EvaluationDesign.success)
-                    } else {
-                        Label("No se guardó en \(ListFormatter.localizedString(byJoining: teamResult.failedNames))",
-                              systemImage: "exclamationmark.triangle.fill")
-                            .font(.footnote)
-                            .foregroundStyle(.orange)
+                    Group {
+                        if teamResult.failedNames.isEmpty {
+                            Label("Aplicado a \(Self.mates(teamResult.applied))", systemImage: "checkmark.circle.fill")
+                                .font(.footnote)
+                                .foregroundStyle(EvaluationDesign.success)
+                        } else {
+                            // Texto en color primario: es lo que hay que leer; el icono avisa.
+                            Label {
+                                Text("No se guardó en \(ListFormatter.localizedString(byJoining: teamResult.failedNames))")
+                                    .foregroundStyle(.primary)
+                            } icon: {
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                            }
+                            .font(.subheadline)
                             .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    .accessibilityElement(children: .combine)
                 }
             }
         }
@@ -336,7 +362,7 @@ private struct RubricStopwatchPanel: View {
             teamResult = result
             AppleInteractionFeedback.play(result.failedNames.isEmpty ? .success : .warning)
             let announcement = result.failedNames.isEmpty
-                ? "Aplicado a \(result.applied) compañeros"
+                ? "Aplicado a \(Self.mates(result.applied))"
                 : "No se guardó en \(ListFormatter.localizedString(byJoining: result.failedNames))"
             AccessibilityNotification.Announcement(announcement).post()
         }
@@ -447,6 +473,10 @@ private struct RubricStopwatchPanel: View {
         pendingSeconds = nil
         onMeasure(seconds)
         AccessibilityNotification.Announcement("\(Self.format(seconds))").post()
+    }
+
+    static func mates(_ count: Int) -> String {
+        count == 1 ? "1 compañero" : "\(count) compañeros"
     }
 
     static func number(_ value: Double) -> String {

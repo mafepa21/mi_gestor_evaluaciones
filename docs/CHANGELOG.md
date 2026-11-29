@@ -27,6 +27,7 @@ El formato sigue una variante practica de Keep a Changelog:
 
 ### Fixed
 
+- Ficha del alumno (iPad y Mac): con un grupo elegido, la «Media» es la media ponderada del Cuaderno, la misma que la lista de Alumnado. Antes hacía la media simple de todas las notas (6,75 frente a 6,70 en los datos de ejemplo). Sin media del Cuaderno se mantiene la media simple. Verificación: `xcodebuild test -scheme MiGestorPlannerTests` (macOS) sin fallos nuevos; captura en la copia aislada del Mac.
 - Copia aislada del Mac y `xcodebuild test`: ya no se cuelgan pidiendo permiso del Llavero ni tocan la bóveda real. Solo en DEBUG y con la señal de pruebas (`XCTestConfigurationFilePath`), `AppSecretVault.shared` usa una clave en memoria y su propio fichero `secret-vault-pruebas.enc`, que se borra al arrancar; `IosKeychainStore` manda también a esa bóveda el servicio de sync de escritorio. Antes, la suite de pruebas escribía en `secret-vault.enc` real con la clave maestra real. En Release no cambia nada.
 - Lesiones: al arrancar con lesiones activas la app se cerraba al iterar en Swift un `Map<Long, …>` de Kotlin; ahora el caso de uso devuelve una lista (encontrado en QA del Mac con datos inventados).
 - Alumnado (Mac): una sola etiqueta «Lesión» por fila; la de debajo del nombre se cortaba («Lesi…») y repetía la de la columna «Seguimiento».

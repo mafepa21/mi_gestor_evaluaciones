@@ -1854,7 +1854,16 @@ extension KmpBridge {
 
         let presentCount = attendanceData.filter { $0.status.uppercased().contains("PRESENT") }.count
         let attendanceRate = attendanceData.isEmpty ? 0 : Int((Double(presentCount) / Double(attendanceData.count)) * 100.0)
+        // Con un grupo, la misma media ponderada que el Cuaderno y la lista de Alumnado.
+        // La media simple de las notas queda solo para cuando el Cuaderno no da media.
+        var notebookWeightedAverage: Double?
+        if let classId,
+           let sheet = try? await container.notebookRepository.loadNotebookSnapshot(classId: classId),
+           let row = sheet.rows.first(where: { $0.student.id == studentId }) {
+            notebookWeightedAverage = row.weightedAverage?.doubleValue
+        }
         let averageScore: Double = {
+            if let notebookWeightedAverage { return notebookWeightedAverage }
             let values = gradesData.compactMap { $0.value?.doubleValue }
             guard !values.isEmpty else { return 0.0 }
             return values.reduce(0, +) / Double(values.count)

@@ -55,3 +55,10 @@ kmp/iosApp/build_*.txt
 build/
 DerivedData/
 .DS_Store
+
+# Hojas y documentos sueltos en la raíz (exportaciones de Educamos, notas, Word de trabajo):
+# pueden llevar datos de alumnado y no deben subirse nunca. Solo la raíz: fixtures y
+# documentación en subcarpetas siguen pudiendo versionarse.
+/*.xlsx
+/*.xls
+/*.docx

@@ -29,8 +29,10 @@ El formato sigue una variante practica de Keep a Changelog:
 ### Fixed
 
 - Importador de instrumentos del Word: un instrumento de observación con varias tablas ya no falla al crear su columna en el Cuaderno («UNIQUE constraint failed: notebook_instrument_items.id»). `makeObservationFields` numera las claves seguidas entre tablas y, en las rejillas sesión × indicador, mantiene la forma `obs_s<N>_i<M>` que usa la nota en KMP. Los instrumentos de una sola tabla conservan sus claves.
+- Ficha del alumno (iPad y Mac): con un grupo elegido, la «Media» es la media ponderada del Cuaderno, la misma que la lista de Alumnado. Antes hacía la media simple de todas las notas (6,75 frente a 6,70 en los datos de ejemplo). Sin media del Cuaderno se mantiene la media simple. Verificación: `xcodebuild test -scheme MiGestorPlannerTests` (macOS) sin fallos nuevos; captura en la copia aislada del Mac.
 - Copia aislada del Mac y `xcodebuild test`: ya no se cuelgan pidiendo permiso del Llavero ni tocan la bóveda real. Solo en DEBUG y con la señal de pruebas (`XCTestConfigurationFilePath`), `AppSecretVault.shared` usa una clave en memoria y su propio fichero `secret-vault-pruebas.enc`, que se borra al arrancar; `IosKeychainStore` manda también a esa bóveda el servicio de sync de escritorio. Antes, la suite de pruebas escribía en `secret-vault.enc` real con la clave maestra real. En Release no cambia nada.
 - Lesiones: al arrancar con lesiones activas la app se cerraba al iterar en Swift un `Map<Long, …>` de Kotlin; ahora el caso de uso devuelve una lista (encontrado en QA del Mac con datos inventados).
+- Alumnado (Mac): una sola etiqueta «Lesión» por fila; la de debajo del nombre se cortaba («Lesi…») y repetía la de la columna «Seguimiento».
 
 ### Verification
 
@@ -44,6 +46,7 @@ El formato sigue una variante practica de Keep a Changelog:
 
 ### Changed
 
+- Repositorio: `.gitignore` ignora los `.xlsx`, `.xls` y `.docx` sueltos en la raíz (exportaciones de Educamos, hojas de grupos, Word de trabajo), que pueden llevar datos de alumnado. Solo la raíz: las subcarpetas siguen pudiendo versionar documentos. Ninguno de esos archivos estaba versionado.
 - Bóveda cifrada con clave maestra única en el Llavero (`AppSecretVault.swift`): los secretos de Portal del alumnado (`WebPortalStore`), formularios web (`WebSubmissionKeychain`), buzón (`WebSubmissionInbox`) y sync iOS (`IosKeychainStore`) se guardan en un único fichero local cifrado con AES-256-GCM (`Application Support/MiGestor/secret-vault.enc`, permisos `0600`) protegido por **una sola clave maestra** en el Llavero (`Cuaderno Vivo (Bóveda de claves)`). Reduce los avisos de contraseña del Llavero en macOS al instalar una nueva versión firmada ad hoc a un único diálogo («Permitir siempre» desbloquea todo; «Denegar» bloquea sin insistir), migra y limpia las entradas antiguas al vuelo, y evita el aviso innecesario de `MacSyncBackgroundService.hasPairedDevice` consultando solo atributos (`exists(key:)`). Además, `scripts/package_mac_release.sh` admite `SIGN_IDENTITY` opcional para firmar localmente con certificado estable (0 avisos entre actualizaciones en tu Mac).
 - «Exportar a Educamos» simplificado según Apple HIG:
   - Cabecera compacta de una sola línea (materia, evaluación, curso, alumnado y botón «Cambiar…») eliminando las seis filas de metadatos redundantes, las letras internas de columna del Excel («Columna G, H…») y los subtítulos repetitivos.

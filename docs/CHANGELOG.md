@@ -28,6 +28,7 @@ El formato sigue una variante practica de Keep a Changelog:
 ### Fixed
 
 - Lesiones: al arrancar con lesiones activas la app se cerraba al iterar en Swift un `Map<Long, …>` de Kotlin; ahora el caso de uso devuelve una lista (encontrado en QA del Mac con datos inventados).
+- Alumnado (Mac): una sola etiqueta «Lesión» por fila; la de debajo del nombre se cortaba («Lesi…») y repetía la de la columna «Seguimiento».
 
 ### Verification
 

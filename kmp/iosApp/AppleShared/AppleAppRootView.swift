@@ -74,7 +74,7 @@ struct AppleAppRootView: View {
                 presenting: rescueService.pendingRescue
             ) { marker in
                 Button("Reintentar apertura") {
-                    rescueService.retryRescuedDatabase()
+                    rescueService.retryRescuedDatabase(marker)
                 }
                 Button("Seguir con base vacía", role: .destructive) {
                     rescueService.continueWithEmptyDatabase()

@@ -93,6 +93,34 @@ struct SystemAppSecretVaultKeychainBackend: AppSecretVaultKeychainBackend {
     }
 }
 
+#if DEBUG
+/// Llavero en memoria para la copia aislada y los tests: sin entradas antiguas que migrar.
+final class InMemoryAppSecretVaultKeychainBackend: AppSecretVaultKeychainBackend {
+    private let lock = NSLock()
+    private var keys: [String: Data] = [:]
+
+    func loadMasterKey(service: String, account: String) -> AppSecretVaultKeychainReadResult {
+        lock.lock(); defer { lock.unlock() }
+        return keys["\(service)|\(account)"].map { .found($0) } ?? .notFound
+    }
+
+    func saveMasterKey(_ key: Data, service: String, account: String, label: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        keys["\(service)|\(account)"] = key
+        return true
+    }
+
+    func deleteMasterKey(service: String, account: String) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return keys.removeValue(forKey: "\(service)|\(account)") != nil
+    }
+
+    func loadLegacyItem(service: String, account: String) -> Data? { nil }
+
+    func deleteLegacyItem(service: String, account: String) -> Bool { false }
+}
+#endif
+
 /// Bóveda cifrada local protegida por **una sola clave maestra** en el Llavero.
 ///
 /// Motivo:
@@ -109,7 +137,38 @@ struct SystemAppSecretVaultKeychainBackend: AppSecretVaultKeychainBackend {
 /// - Las claves existentes del Llavero antiguo se migran automáticamente al leerse
 ///   por primera vez y se eliminan del Llavero antiguo una vez persistidas.
 final class AppSecretVault {
-    static let shared = AppSecretVault()
+    static let shared: AppSecretVault = makeShared()
+
+    /// Nombre del fichero de la bóveda efímera de pruebas. Nunca es el de la bóveda real.
+    static let isolatedVaultFileName = "secret-vault-pruebas.enc"
+
+    /// En DEBUG y solo con la señal de pruebas (`XCTestConfigurationFilePath`, la misma que usa
+    /// `AppleBridgeBootstrap` para abrir la base de pruebas), la bóveda vive en memoria y en un
+    /// fichero propio que se borra al arrancar: la copia aislada y los tests no piden permiso del
+    /// Llavero, no tocan la clave maestra real y no leen ni escriben `secret-vault.enc`.
+    static func makeShared(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        isolatedDirectory: URL? = nil
+    ) -> AppSecretVault {
+        #if DEBUG
+        if usesIsolatedSecrets(environment: environment) {
+            let url = (isolatedDirectory ?? defaultVaultURL().deletingLastPathComponent())
+                .appendingPathComponent(isolatedVaultFileName)
+            try? FileManager.default.removeItem(at: url)
+            return AppSecretVault(vaultURL: url, backend: InMemoryAppSecretVaultKeychainBackend())
+        }
+        #endif
+        return AppSecretVault()
+    }
+
+    /// ¿Secretos aislados del Llavero real? Solo en DEBUG y con la señal de pruebas.
+    static func usesIsolatedSecrets(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        #if DEBUG
+        return environment["XCTestConfigurationFilePath"] != nil
+        #else
+        return false
+        #endif
+    }
 
     static let defaultMasterKeyService = "com.migestor.vault"
     static let defaultMasterKeyAccount = "master-key"
@@ -156,6 +215,9 @@ final class AppSecretVault {
             .appendingPathComponent("MiGestor", isDirectory: true)
             .appendingPathComponent("secret-vault.enc")
     }
+
+    /// Fichero donde vive esta bóveda (para comprobar en tests que la de pruebas no es la real).
+    var storageURL: URL { vaultURL }
 
     /// Indica si la bóveda ya está desbloqueada en memoria en esta sesión.
     var isUnlocked: Bool {

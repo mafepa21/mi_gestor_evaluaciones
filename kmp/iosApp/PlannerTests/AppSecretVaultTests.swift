@@ -168,4 +168,56 @@ final class AppSecretVaultTests: XCTestCase {
         let reloaded = AppSecretVault(vaultURL: vaultURL, backend: backend)
         XCTAssertNil(reloaded.loadString(service: "com.migestor.buzon", account: "lectura-1"))
     }
+
+    // MARK: - Copia aislada (DEBUG + señal de pruebas)
+    // Solo en DEBUG: sin DEBUG `makeShared` devuelve la bóveda real y estas pruebas la tocarían.
+    #if DEBUG
+    private let isolatedEnv = ["XCTestConfigurationFilePath": "/dev/null"]
+
+    /// Carpeta temporal propia: no pisa el fichero de pruebas que usa `AppSecretVault.shared`.
+    private func makeIsolatedVault() throws -> AppSecretVault {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vault-aislada-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let vault = AppSecretVault.makeShared(environment: isolatedEnv, isolatedDirectory: dir)
+        try XCTSkipUnless(vault.storageURL.lastPathComponent == AppSecretVault.isolatedVaultFileName)
+        return vault
+    }
+
+    func testIsolatedVaultUsesOwnFileAndNeverTouchesRealVault() throws {
+        let realURL = AppSecretVault.defaultVaultURL()
+        let realBefore = try? FileManager.default.attributesOfItem(atPath: realURL.path)
+
+        let vault = try makeIsolatedVault()
+        XCTAssertNotEqual(vault.storageURL, realURL)
+
+        XCTAssertTrue(vault.saveString("valor-inventado", service: "com.migestor.tests.aislada", account: "a"))
+        XCTAssertEqual(vault.loadString(service: "com.migestor.tests.aislada", account: "a"), "valor-inventado")
+
+        let realAfter = try? FileManager.default.attributesOfItem(atPath: realURL.path)
+        XCTAssertEqual(realBefore?[.modificationDate] as? Date, realAfter?[.modificationDate] as? Date)
+        XCTAssertEqual(realBefore?[.size] as? Int, realAfter?[.size] as? Int)
+    }
+
+    func testIsolatedVaultStartsEmptyOnEachLaunch() throws {
+        let first = try makeIsolatedVault()
+        XCTAssertTrue(first.saveString("x", service: "com.migestor.tests.aislada", account: "b"))
+        let second = AppSecretVault.makeShared(
+            environment: isolatedEnv,
+            isolatedDirectory: first.storageURL.deletingLastPathComponent()
+        )
+        XCTAssertNil(second.loadString(service: "com.migestor.tests.aislada", account: "b"))
+        XCTAssertTrue(second.saveString("y", service: "com.migestor.tests.aislada", account: "b"))
+        XCTAssertEqual(second.loadString(service: "com.migestor.tests.aislada", account: "b"), "y")
+    }
+
+    func testWithoutTestSignalUsesRealVaultFile() {
+        // Solo se mira la ruta: no se lee ni se escribe la bóveda real.
+        let vault = AppSecretVault.makeShared(environment: [:])
+        XCTAssertEqual(vault.storageURL, AppSecretVault.defaultVaultURL())
+        XCTAssertFalse(AppSecretVault.usesIsolatedSecrets(environment: [:]))
+        XCTAssertTrue(AppSecretVault.usesIsolatedSecrets(environment: isolatedEnv))
+    }
+    #endif
 }

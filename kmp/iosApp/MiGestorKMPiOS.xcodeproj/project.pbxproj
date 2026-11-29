@@ -44,6 +44,7 @@
 		089299A70D06CED31C199234 /* LearningSituationEvaluationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96464B8DA798A6C60DDC0970 /* LearningSituationEvaluationSheet.swift */; };
 		08E14864FE14A9C51D88DCA6 /* LearningSituationEvaluationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96464B8DA798A6C60DDC0970 /* LearningSituationEvaluationSheet.swift */; };
 		08EDA9A1AF2F3EF57F163B84 /* ShelfView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 019F45D9F4E15DB7C1B94945 /* ShelfView.swift */; };
+		08F6EF91E4E22148D5B9CC1A /* StudentRiskClassificationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7AC14A2A54596EEE7D985877 /* StudentRiskClassificationTests.swift */; };
 		098B7793E52C24F30B3D4C42 /* KmpBridge+NotebookEvaluation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35C876E0294768CC608879AC /* KmpBridge+NotebookEvaluation.swift */; };
 		099689EBA9E98BA1364417F4 /* KmpBridge+Meetings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 212337E509470CFD689BB7F8 /* KmpBridge+Meetings.swift */; };
 		09D74C2F8224533D5D2D735E /* GradeReportBatchExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA34B6B3AA80DA1F70395750 /* GradeReportBatchExporter.swift */; };
@@ -93,6 +94,7 @@
 		15AE31A8A619D2F394383A66 /* KmpFlowSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88590DE40405667ADB84E5CF /* KmpFlowSupport.swift */; };
 		15B5532C3730939CF3945119 /* SettingsDangerZoneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0998A4D4BC5E85BB92250336 /* SettingsDangerZoneView.swift */; };
 		15B5C7443B2944C59942F07A /* TeacherRadarStudentInsightRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AD45ACA95D963773FDADD4C /* TeacherRadarStudentInsightRow.swift */; };
+		160DCE53FB2B0B4EA8DAB58D /* AppleDatabaseRescueServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0EC4A3D278640A7264B42D /* AppleDatabaseRescueServiceTests.swift */; };
 		168F6C7928081E49CBA0773F /* SdaTournamentsHubModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA8DE6ADD66A71F981C50848 /* SdaTournamentsHubModel.swift */; };
 		16A0E5A9486A6222634E9645 /* NotebookQuickKeypadDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 879D485471F6F7037D782483 /* NotebookQuickKeypadDock.swift */; };
 		178713BF4688D84DFD9E6B12 /* GradeReportDispatchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E9400117477EBE7766B1004 /* GradeReportDispatchSheet.swift */; };
@@ -1431,8 +1433,10 @@
 		78D342F2953510BDA01694A6 /* NotebookModuleTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookModuleTypes.swift; sourceTree = "<group>"; };
 		78E88B21BBD0EF622338678A /* BackupStatusHero.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupStatusHero.swift; sourceTree = "<group>"; };
 		7A021A715AC8F47D8E5B7125 /* NotebookModuleClosingReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookModuleClosingReview.swift; sourceTree = "<group>"; };
+		7A0EC4A3D278640A7264B42D /* AppleDatabaseRescueServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleDatabaseRescueServiceTests.swift; sourceTree = "<group>"; };
 		7A174FF35F83FA5279AAE744 /* PlannerClassKitPDFRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerClassKitPDFRenderer.swift; sourceTree = "<group>"; };
 		7A6E850F1ED39803C5EB2E6A /* SchoolCalendarEventsOverviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchoolCalendarEventsOverviewSheet.swift; sourceTree = "<group>"; };
+		7AC14A2A54596EEE7D985877 /* StudentRiskClassificationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudentRiskClassificationTests.swift; sourceTree = "<group>"; };
 		7B252E2D9B95CDC6CB59B9A3 /* NotebookHiddenColumnsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookHiddenColumnsSheet.swift; sourceTree = "<group>"; };
 		7C12513DBFCD6438AC53BD51 /* WebPortalTournaments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPortalTournaments.swift; sourceTree = "<group>"; };
 		7C7EF8F61F7588152B6B0985 /* PageOverviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageOverviewSheet.swift; sourceTree = "<group>"; };
@@ -1840,6 +1844,7 @@
 				E507A59A000F4DE5BCE342F9 /* AppleBackupIntegrityTests.swift */,
 				6792DA4E9E06E76D097D1A9A /* AppleBackupRetentionTests.swift */,
 				1FC693E41E495837C3004E57 /* AppleCalendarReconcilerTests.swift */,
+				7A0EC4A3D278640A7264B42D /* AppleDatabaseRescueServiceTests.swift */,
 				51882E52C46262210355378A /* AppleEncryptedBackupTests.swift */,
 				4021E94B7841F84B4854D469 /* AppSecretVaultTests.swift */,
 				B08243F19E14DB7BCAC9CADA /* AttendanceMatrixStatsTests.swift */,
@@ -1887,6 +1892,7 @@
 				63A890708755850506B3A003 /* SdaTournamentTeamsSheetTests.swift */,
 				2E1268449FDD64F9B62D7BE0 /* StudentEmailImportCourseTests.swift */,
 				F54B4DCB4D82F9D8FC700A74 /* StudentGradeReportPDFRendererTests.swift */,
+				7AC14A2A54596EEE7D985877 /* StudentRiskClassificationTests.swift */,
 				A0774A7DE7911EED2EC152DD /* TournamentEngineTests.swift */,
 				9709BFE74E58DAF93AA2E4C0 /* TournamentLiveStateTests.swift */,
 				C179C02A5FDB3DA774D35629 /* TournamentNotesTests.swift */,
@@ -2802,6 +2808,7 @@
 				4C3D5628A5A4E5CC5BD4AC97 /* AppleBackupIntegrityTests.swift in Sources */,
 				85C14A3146CE690A098DA35F /* AppleBackupRetentionTests.swift in Sources */,
 				27E1E108F812E349B845DA1A /* AppleCalendarReconcilerTests.swift in Sources */,
+				160DCE53FB2B0B4EA8DAB58D /* AppleDatabaseRescueServiceTests.swift in Sources */,
 				F27FC07EC1367E7B0B0254AD /* AppleEncryptedBackupTests.swift in Sources */,
 				4C82A920DFE3D14AF5222276 /* AttendanceMatrixStatsTests.swift in Sources */,
 				476378FD8D9C3FE8E0E71F2A /* BracketTreeLayoutTests.swift in Sources */,
@@ -2848,6 +2855,7 @@
 				4ACE9DD2250D2D877FFF474C /* SdaTournamentsOverviewTests.swift in Sources */,
 				9EBE7A9F2026E1763482E015 /* StudentEmailImportCourseTests.swift in Sources */,
 				B03BBD24BF12AEB83C998D52 /* StudentGradeReportPDFRendererTests.swift in Sources */,
+				08F6EF91E4E22148D5B9CC1A /* StudentRiskClassificationTests.swift in Sources */,
 				94F00CA3BF7BD2D188CA7630 /* TournamentEngineTests.swift in Sources */,
 				DFF09B84A15D7148D8E18E49 /* TournamentLiveStateTests.swift in Sources */,
 				EC3FE7565B8305ADFD4458DF /* TournamentNotesTests.swift in Sources */,

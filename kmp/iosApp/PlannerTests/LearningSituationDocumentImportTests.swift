@@ -3,6 +3,15 @@ import XCTest
 @testable import MiGestorKMPMac
 
 final class LearningSituationDocumentImportTests: XCTestCase {
+    /// Estas pruebas leen los Word reales del docente (Escritorio o Documentos). Cambian
+    /// cuando él edita sus documentos, así que solo corren si se piden:
+    /// `TEST_RUNNER_MIGESTOR_PERSONAL_DOCS=1 xcodebuild test …` (o la variable en el esquema).
+    private func requirePersonalDocuments() throws {
+        guard ProcessInfo.processInfo.environment["MIGESTOR_PERSONAL_DOCS"] == "1" else {
+            throw XCTSkip("Lee documentos personales del docente. Activar con MIGESTOR_PERSONAL_DOCS=1.")
+        }
+    }
+
     func testAssessmentChecklistIgnoresNarrativeParagraphsWhenTableProvidesItems() throws {
         let docxURL = try makeAssessmentInstrumentDocx()
         defer { try? FileManager.default.removeItem(at: docxURL.deletingLastPathComponent()) }
@@ -1524,6 +1533,7 @@ final class LearningSituationDocumentImportTests: XCTestCase {
     }
 
     func testBachilleratoSA2BadmintonSessionsImportBothRoutes() throws {
+        try requirePersonalDocuments()
         let candidates = [
             URL(fileURLWithPath: "/Users/mariofernandez/Desktop/Programaciones/output/Programación aula/Situaciones de aprendizaje/1º Bachillerato/SA 2 - Smash Together Badminton (1 BAC)/02_SESIONES/sesiones_secuenciadas.docx"),
             URL(fileURLWithPath: "/Users/mariofernandez/Documents/3. Documents HHDC/Curso 2026:2027/Programaciones/output/Programación aula/Situaciones de aprendizaje/1º Bachillerato/SA 2 - Smash Together Badminton (1 BAC)/02_SESIONES/sesiones_secuenciadas.docx")
@@ -1555,6 +1565,7 @@ final class LearningSituationDocumentImportTests: XCTestCase {
     }
 
     func testBachilleratoSA4bHandballSessionsImportBothRoutes() throws {
+        try requirePersonalDocuments()
         let url = URL(fileURLWithPath: "/Users/mariofernandez/Desktop/Programaciones/output/Programación aula/Situaciones de aprendizaje/1º Bachillerato/SA 4b - Balonmano (1 BAC)/02_SESIONES/sesiones_secuenciadas.docx")
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         let draft = try LearningSituationSessionSequenceDocumentImportService().preview(from: url)
@@ -1576,6 +1587,7 @@ final class LearningSituationDocumentImportTests: XCTestCase {
 
     /// SA de 1º BAC en formato narrativo (BLOQUE CORTO/LARGO): ambas rutas importan con los minutos exactos.
     func testBachilleratoNarrativeSAsImportBothRoutes() throws {
+        try requirePersonalDocuments()
         let root = "/Users/mariofernandez/Desktop/Programaciones/output/Programación aula/Situaciones de aprendizaje/1º Bachillerato"
         let cases: [(folder: String, units: Int)] = [
             ("SA 5 - Primeros Auxilios y RCP (1 BAC)", 3),
@@ -1606,6 +1618,7 @@ final class LearningSituationDocumentImportTests: XCTestCase {
     }
 
     func testBachilleratoSA1BaseballWeeklySessionsImport() throws {
+        try requirePersonalDocuments()
         let url = URL(fileURLWithPath: "/Users/mariofernandez/Desktop/Programaciones/output/Programación aula/Situaciones de aprendizaje/1º Bachillerato/SA 1 - Béisbol (1 BAC)/02_SESIONES/sesiones_secuenciadas.docx")
         guard FileManager.default.fileExists(atPath: url.path) else { return }
         let draft = try LearningSituationSessionSequenceDocumentImportService().preview(from: url)
@@ -1617,6 +1630,7 @@ final class LearningSituationDocumentImportTests: XCTestCase {
     }
 
     func testMislataCurricularFilesImportSuccessfully() throws {
+        try requirePersonalDocuments()
         let service = LearningSituationSessionSequenceDocumentImportService()
 
         // 3º ESO SA 0

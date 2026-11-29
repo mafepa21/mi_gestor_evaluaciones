@@ -867,14 +867,10 @@ struct MacStudentsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(row.student.fullName)
                             .font(.system(size: 13, weight: .semibold))
-                        HStack(spacing: 6) {
-                            Text(row.workGroupName)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            if row.isInjured {
-                                MacStatusPill(label: "Lesión", isActive: true, tint: MacAppStyle.warningTint)
-                            }
-                        }
+                        // La lesión ya sale en «Seguimiento»: aquí solo el grupo de trabajo.
+                        Text(row.workGroupName)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                         if row.student.email?.isEmpty == false {
                             Text(row.student.email ?? "")
                                 .font(.caption2)

@@ -495,7 +495,9 @@ final class IosKeychainStore {
     }
 
     private var usesDirectKeychain: Bool {
-        Self.directKeychainServices.contains(service)
+        // En la copia aislada (DEBUG + señal de pruebas) todo va a la bóveda en memoria:
+        // el Llavero real pediría permiso y colgaría la app.
+        Self.directKeychainServices.contains(service) && !AppSecretVault.usesIsolatedSecrets()
     }
 
     /// Comprueba si existe la entrada sin pedir el secreto (en macOS no muestra

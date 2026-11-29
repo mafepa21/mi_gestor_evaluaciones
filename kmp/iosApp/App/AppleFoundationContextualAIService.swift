@@ -316,12 +316,26 @@ enum StudentRiskEvidenceBuilder {
     }
 
     static func classify(profile: KmpBridge.StudentProfileSnapshot) -> RiskLevel {
-        let lowAttendance = profile.attendanceRate > 0 && profile.attendanceRate < 80
-        let repeatedIncidents = profile.incidentCount >= 3
-        let sustainedFollowUp = profile.followUpCount >= 3
-        let noEvidenceWithActivity = profile.evidenceCount == 0 && (profile.incidentCount > 0 || profile.followUpCount > 0 || profile.instrumentsCount > 0)
-        let needsAttention = profile.attendanceRate > 0 && profile.attendanceRate < 90 || profile.incidentCount > 0 || profile.followUpCount > 0 || profile.evidenceCount <= 1
-        if lowAttendance || repeatedIncidents || sustainedFollowUp || noEvidenceWithActivity { return .atencionPrioritaria }
+        classify(
+            attendanceRate: profile.attendanceRate,
+            incidentCount: profile.incidentCount,
+            followUpCount: profile.followUpCount,
+            evidenceCount: profile.evidenceCount
+        )
+    }
+
+    /// Nivel del radar. La falta de evidencias adjuntas, sola, no sube el nivel (casi
+    /// nadie adjunta archivos a cada nota): solo pesa si ya hay incidencias o seguimiento.
+    /// Su aviso «Faltan evidencias» sigue saliendo en las señales.
+    /// `attendanceRate == 0` es «sin registros de asistencia», no un 0 %.
+    static func classify(attendanceRate: Int, incidentCount: Int, followUpCount: Int, evidenceCount: Int) -> RiskLevel {
+        let hasAttendance = attendanceRate > 0
+        let lowAttendance = hasAttendance && attendanceRate < 80
+        let repeatedIncidents = incidentCount >= 3
+        let sustainedFollowUp = followUpCount >= 3
+        let noEvidenceWithConcerns = evidenceCount == 0 && (incidentCount > 0 || followUpCount > 0)
+        if lowAttendance || repeatedIncidents || sustainedFollowUp || noEvidenceWithConcerns { return .atencionPrioritaria }
+        let needsAttention = (hasAttendance && attendanceRate < 90) || incidentCount > 0 || followUpCount > 0
         if needsAttention { return .atencionPuntual }
         return .seguimientoNormal
     }

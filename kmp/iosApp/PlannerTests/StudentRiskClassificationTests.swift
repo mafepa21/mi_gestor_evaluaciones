@@ -2,6 +2,7 @@ import XCTest
 @testable import MiGestorKMPMac
 
 /// Radar de riesgo: «Atención prioritaria» solo con señales reales.
+@MainActor
 final class StudentRiskClassificationTests: XCTestCase {
     private func level(attendance: Int = 0, incidents: Int = 0, followUps: Int = 0, evidence: Int = 0) -> RiskLevel {
         StudentRiskEvidenceBuilder.classify(

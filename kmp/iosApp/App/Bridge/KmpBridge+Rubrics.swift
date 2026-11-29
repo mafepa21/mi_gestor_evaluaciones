@@ -221,7 +221,65 @@ extension KmpBridge {
             }
         }
     }
-    
+
+    /// Compañeros del grupo de trabajo del alumno, para «Aplicar al equipo» del cronómetro.
+    /// Se busca primero en la pestaña activa del Cuaderno y luego en las de la columna; si el
+    /// alumno está en un solo grupo, vale ese. Sin grupo (o sin compañeros) devuelve nil.
+    func rubricTeam(for studentId: Int64, columnId: String?) -> RubricTeam? {
+        guard studentId > 0, let data = notebookState as? NotebookUiStateData else { return nil }
+        let sheet = data.sheet
+        let memberships = sheet.workGroupMembers.filter { $0.studentId == studentId }
+        guard !memberships.isEmpty else { return nil }
+        let columnTabs = columnId.flatMap { id in sheet.columns.first { $0.id == id } }?.tabIds ?? []
+        let preferredTabs = ([selectedNotebookTabId].compactMap { $0 }) + columnTabs
+        let membership = preferredTabs.lazy.compactMap { tab in memberships.first { $0.tabId == tab } }.first
+            ?? (memberships.count == 1 ? memberships[0] : nil)
+        guard let membership else { return nil }
+        let names = Dictionary(sheet.rows.map { ($0.student.id, $0.student.fullName) }, uniquingKeysWith: { first, _ in first })
+        let teammates = sheet.workGroupMembers
+            .filter { $0.groupId == membership.groupId && $0.tabId == membership.tabId && $0.studentId != studentId }
+            .compactMap { member in names[member.studentId].map { RubricTeammate(id: member.studentId, name: $0) } }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        guard !teammates.isEmpty else { return nil }
+        let groupName = sheet.workGroups.first { $0.id == membership.groupId }?.name ?? "Equipo"
+        return RubricTeam(name: groupName, teammates: teammates)
+    }
+
+    /// Tiempos ya guardados de esos alumnos en el criterio (para avisar de que se sustituyen).
+    func rubricMeasuredTimes(studentIds: [Int64], evaluationId: Int64, criterionId: Int64) async -> [Int64: Double] {
+        guard !studentIds.isEmpty, evaluationId > 0 else { return [:] }
+        let assessments = (try? await container.rubricsRepository.listRubricAssessmentsForStudents(
+            studentIds: studentIds.map { KotlinLong(value: $0) },
+            evaluationId: evaluationId
+        )) ?? []
+        var result: [Int64: Double] = [:]
+        for assessment in assessments where assessment.criterionId == criterionId {
+            if let value = assessment.measuredValue?.doubleValue { result[assessment.studentId] = value }
+        }
+        return result
+    }
+
+    /// Pone el tiempo (y su nivel) a esos alumnos y lo guarda ya. Devuelve los que fallaron.
+    func applyRubricMeasurementToTeam(criterionId: Int64, seconds: Double, studentIds: [Int64]) async -> [Int64] {
+        let failed: [Int64] = await withCheckedContinuation { continuation in
+            rubricEvaluationViewModel.applyMeasurementToStudents(
+                criterionId: criterionId,
+                seconds: seconds,
+                studentIds: studentIds.map { KotlinLong(value: $0) }
+            ) { failed in
+                continuation.resume(returning: failed.map { $0.int64Value })
+            }
+        }
+        await MainActor.run {
+            lastNotebookAggregateSignature = nil
+            refreshCurrentNotebook()
+            if let classId = notebookViewModel.currentClassId?.int64Value {
+                scheduleNotebookSnapshotSync(forClassId: classId)
+            }
+        }
+        return failed
+    }
+
     func startBulkRubricEvaluation(column: NotebookColumnDefinition) {
         guard let classId = notebookViewModel.currentClassId?.int64Value,
               let evaluationId = column.evaluationId?.int64Value,

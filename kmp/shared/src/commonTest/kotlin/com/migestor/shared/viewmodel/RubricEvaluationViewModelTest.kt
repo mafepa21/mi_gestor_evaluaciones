@@ -193,6 +193,110 @@ class RubricEvaluationViewModelTest {
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
+class RubricEvaluationTeamTimeTest {
+
+    private val rubricDetail = RubricDetail(
+        rubric = Rubric(id = 1L, name = "Retos"),
+        criteria = listOf(
+            RubricCriterionWithLevels(
+                criterion = RubricCriterion(id = 1, rubricId = 1, description = "Diálogo", weight = 1.0, order = 0),
+                levels = (1..4).map { RubricLevel(id = 10L + it, criterionId = 1, name = "Level $it", points = it, order = it) }
+            ),
+            RubricCriterionWithLevels(
+                criterion = RubricCriterion(id = 2, rubricId = 1, description = "Rally · cronómetro", weight = 1.0, order = 1,
+                    timingConfig = "lower;90.0;120.0;150.0"),
+                levels = (1..4).map { RubricLevel(id = 20L + it, criterionId = 2, name = "Level $it", points = it, order = it) }
+            ),
+        )
+    )
+
+    private data class SavedGrade(val studentId: Long, val score: Double, val selections: String?, val evidence: String?)
+
+    @Test
+    fun `team time sets level on teammates and keeps their other criteria`() = runTest {
+        val grades = mutableListOf<SavedGrade>()
+        val measurements = mutableMapOf<Long, Double?>()
+        val assessmentsSaved = mutableListOf<Triple<Long, Long, Long>>()
+        val fakeRubrics = object : FakeRubricEvalRubricsRepository() {
+            override suspend fun getRubricDetail(rubricId: Long): RubricDetail? = rubricDetail
+            override suspend fun listRubricAssessments(studentId: Long, evaluationId: Long): List<RubricAssessment> =
+                if (studentId == 7L) listOf(RubricAssessment(7L, evaluationId, criterionId = 2, levelId = 21, measuredValue = 200.0)) else emptyList()
+            override suspend fun saveRubricAssessment(studentId: Long, evaluationId: Long, criterionId: Long, levelId: Long, updatedAtEpochMs: Long, deviceId: String?, syncVersion: Long): Double? {
+                assessmentsSaved += Triple(studentId, criterionId, levelId); return null
+            }
+            override suspend fun saveRubricAssessmentMeasurement(studentId: Long, evaluationId: Long, criterionId: Long, measuredValue: Double?) {
+                assertEquals(2L, criterionId); measurements[studentId] = measuredValue
+            }
+        }
+        val fakeNotebook = object : FakeRubricEvalNotebookRepository() {
+            override suspend fun getGradeForColumn(studentId: Long, columnId: String): Grade? = when (studentId) {
+                5L -> Grade(id = 1, classId = 100, studentId = 5, columnId = columnId, evaluationId = 2, value = 0.0, rubricSelections = "")
+                6L -> Grade(id = 2, classId = 100, studentId = 6, columnId = columnId, evaluationId = 2, value = 7.5, evidence = "nota", rubricSelections = "1:13")
+                else -> null
+            }
+            override suspend fun upsertGrade(classId: Long, studentId: Long, columnId: String, evaluationId: Long?, numericValue: Double, rubricSelections: String?, evidence: String?, createdAtEpochMs: Long, updatedAtEpochMs: Long, deviceId: String?, syncVersion: Long) {
+                assertEquals("col_1", columnId); assertEquals(100L, classId)
+                grades += SavedGrade(studentId, numericValue, rubricSelections, evidence)
+            }
+        }
+        val fakeEvaluations = object : FakeRubricEvalEvaluationsRepository() {
+            override suspend fun getEvaluation(evaluationId: Long): Evaluation? =
+                Evaluation(id = evaluationId, classId = 100L, code = "E1", name = "Eval", type = "RUBRIC", weight = 1.0)
+        }
+        val viewModel = RubricEvaluationViewModel(
+            rubricsRepository = fakeRubrics,
+            studentsRepository = FakeRubricEvalStudentsRepository(),
+            evaluationsRepository = fakeEvaluations,
+            gradesRepository = FakeRubricEvalGradesRepository(),
+            notebookRepository = fakeNotebook,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+        viewModel.loadForNotebookCell(studentId = 5L, columnId = "col_1", rubricId = 1L, evaluationId = 2L)
+        advanceUntilIdle()
+
+        var failed: List<Long>? = null
+        viewModel.applyMeasurementToStudents(criterionId = 2L, seconds = 100.0, studentIds = listOf(5L, 6L, 7L, 6L)) { failed = it }
+        advanceUntilIdle()
+
+        assertEquals(emptyList(), failed)
+        // El alumno abierto (5) no se guarda aquí; 6 y 7 una vez cada uno.
+        assertEquals(listOf(6L, 7L), grades.map { it.studentId })
+        val six = grades.first { it.studentId == 6L }
+        assertEquals("1:13,2:23", six.selections) // conserva el criterio 1 y pone Level 3 por 100 s
+        assertNull(six.evidence) // null = el repositorio conserva el texto existente
+        val seven = grades.first { it.studentId == 7L }
+        assertEquals("2:23", seven.selections) // sustituye el 200 s / Level 1 anterior
+        assertEquals(rubricDetail.calculateScore(mapOf(1L to 13L, 2L to 23L)), six.score, 0.01)
+        assertEquals(mapOf<Long, Double?>(6L to 100.0, 7L to 100.0), measurements)
+        assertEquals(setOf(Triple(6L, 1L, 13L), Triple(6L, 2L, 23L), Triple(7L, 2L, 23L)), assessmentsSaved.toSet())
+        // El estado del alumno abierto no cambia.
+        assertNull(viewModel.uiState.value.selectedLevels[2L])
+    }
+
+    @Test
+    fun `team time on a criterion without stopwatch saves nobody`() = runTest {
+        var saved = 0
+        val fakeRubrics = object : FakeRubricEvalRubricsRepository() {
+            override suspend fun getRubricDetail(rubricId: Long): RubricDetail? = rubricDetail
+        }
+        val fakeNotebook = object : FakeRubricEvalNotebookRepository() {
+            override suspend fun upsertGrade(classId: Long, studentId: Long, columnId: String, evaluationId: Long?, numericValue: Double, rubricSelections: String?, evidence: String?, createdAtEpochMs: Long, updatedAtEpochMs: Long, deviceId: String?, syncVersion: Long) { saved++ }
+        }
+        val viewModel = RubricEvaluationViewModel(
+            fakeRubrics, FakeRubricEvalStudentsRepository(), FakeRubricEvalEvaluationsRepository(),
+            FakeRubricEvalGradesRepository(), fakeNotebook, CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+        viewModel.loadForNotebookCell(studentId = 5L, columnId = "col_1", rubricId = 1L, evaluationId = 2L)
+        advanceUntilIdle()
+        var failed: List<Long>? = null
+        viewModel.applyMeasurementToStudents(criterionId = 1L, seconds = 100.0, studentIds = listOf(6L)) { failed = it }
+        advanceUntilIdle()
+        assertEquals(listOf(6L), failed)
+        assertEquals(0, saved)
+    }
+}
+
 open class FakeRubricEvalRubricsRepository : RubricsRepository {
     override fun observeRubrics(): Flow<List<RubricDetail>> = flowOf(emptyList())
     override suspend fun listRubrics(): List<RubricDetail> = emptyList()

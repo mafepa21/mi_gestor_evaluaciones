@@ -27,6 +27,7 @@ El formato sigue una variante practica de Keep a Changelog:
 
 ### Fixed
 
+- Ficha del alumno (iPad y Mac): con un grupo elegido, la «Media» es la media ponderada del Cuaderno, la misma que la lista de Alumnado. Antes hacía la media simple de todas las notas (6,75 frente a 6,70 en los datos de ejemplo). Sin media del Cuaderno se mantiene la media simple. Verificación: `xcodebuild test -scheme MiGestorPlannerTests` (macOS) sin fallos nuevos; captura en la copia aislada del Mac.
 - Lesiones: al arrancar con lesiones activas la app se cerraba al iterar en Swift un `Map<Long, …>` de Kotlin; ahora el caso de uso devuelve una lista (encontrado en QA del Mac con datos inventados).
 
 ### Verification

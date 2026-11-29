@@ -369,10 +369,7 @@ struct BackupRestorePreviewSheet: View {
         #if os(macOS)
         guard !isRestarting else { return }
         isRestarting = true
-        relaunchAfterExit()
-        NSApplication.shared.terminate(nil)
-        // Si algo retiene el cierre (p. ej. el helper de sincronización), se fuerza.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { exit(0) }
+        restartMacAppAfterDatabaseSwap()
         #else
         exit(0)
         #endif
@@ -380,6 +377,18 @@ struct BackupRestorePreviewSheet: View {
 }
 
 #if os(macOS)
+/// Cierra la app y la vuelve a abrir tras sustituir la base activa. Hace falta reiniciar:
+/// el driver de SQLDelight sigue apuntando al fichero sustituido y SQLite responde a sus
+/// consultas con `SQLITE_IOERR_VNODE` (6922, «disk I/O error»). También lo usa el botón
+/// «Reintentar apertura» del aviso de rescate (`AppleDatabaseRescueService`).
+@MainActor
+func restartMacAppAfterDatabaseSwap() {
+    relaunchAfterExit()
+    NSApplication.shared.terminate(nil)
+    // Si algo retiene el cierre (p. ej. el helper de sincronización), se fuerza.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 5) { exit(0) }
+}
+
 /// Abre la app de nuevo cuando este proceso haya terminado, para que nunca convivan
 /// dos instancias sobre la misma base.
 private func relaunchAfterExit() {

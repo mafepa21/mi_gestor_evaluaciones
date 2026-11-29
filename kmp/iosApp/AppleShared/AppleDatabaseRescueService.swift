@@ -1,5 +1,4 @@
 import Foundation
-import SQLite3
 
 /// Lo que `AppleDriver.kt` deja escrito cuando tiene que renombrar la base de datos
 /// activa porque no se pudo abrir tras reintentarlo (ver `rescueUnreadableDatabase`).
@@ -33,92 +32,177 @@ final class AppleDatabaseRescueService: ObservableObject {
     @Published var isAlertPresented = false
     @Published private(set) var isWorking = false
 
-    static let shared = AppleDatabaseRescueService()
+    static let shared = AppleDatabaseRescueService(
+        databaseURL: URL(fileURLWithPath: AppleBridgeBootstrap.databasePath)
+    )
 
     private let fileManager: FileManager
+    private let defaults: UserDefaults
     private let databaseURL: URL
     private let markerURL: URL
+    private let onRestored: @MainActor () -> Void
 
-    private init(fileManager: FileManager = .default) {
+    /// `databaseURL`, `defaults` y `onRestored` se inyectan solo en los tests, para
+    /// ensayar el rescate en una carpeta temporal sin tocar la base ni las
+    /// preferencias reales de la docente.
+    init(
+        databaseURL: URL,
+        fileManager: FileManager = .default,
+        defaults: UserDefaults = .standard,
+        onRestored: @escaping @MainActor () -> Void = AppleDatabaseRescueService.requireRestart
+    ) {
         self.fileManager = fileManager
-        let dbPath = AppleBridgeBootstrap.databasePath
-        self.databaseURL = URL(fileURLWithPath: dbPath)
-        self.markerURL = URL(fileURLWithPath: dbPath + ".rescue_marker")
+        self.defaults = defaults
+        self.databaseURL = databaseURL
+        self.markerURL = URL(fileURLWithPath: databaseURL.path + ".rescue_marker")
+        self.onRestored = onRestored
         checkForPendingRescue()
     }
 
     func checkForPendingRescue() {
-        guard let data = try? Data(contentsOf: markerURL),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let backupPath = object["backupPath"] as? String,
-              let reason = object["reason"] as? String else {
+        guard let marker = Self.readMarker(at: markerURL) else {
             pendingRescue = nil
             isAlertPresented = false
             return
         }
+        pendingRescue = marker
+        isAlertPresented = true
+    }
+
+    private static func readMarker(at url: URL) -> AppleDatabaseRescueMarker? {
+        guard let data = try? Data(contentsOf: url),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let backupPath = object["backupPath"] as? String,
+              let reason = object["reason"] as? String else {
+            return nil
+        }
         let timestamp = (object["timestampEpochSeconds"] as? NSNumber)?.int64Value ?? 0
-        pendingRescue = AppleDatabaseRescueMarker(
+        return AppleDatabaseRescueMarker(
             backupPath: backupPath,
             timestampEpochSeconds: timestamp,
             reason: reason
         )
-        isAlertPresented = true
     }
 
     /// Intenta reabrir la base renombrada: si abre sin problemas, la vuelve a poner
     /// como base activa (sustituyendo la vacía) y exige reiniciar la app para usarla,
     /// igual que hace `AppleBackupService.restoreBackup`.
-    func retryRescuedDatabase() {
-        guard let marker = pendingRescue else { return }
+    ///
+    /// `presented` es el marcador que enseña la alerta. Se prefiere al estado publicado
+    /// porque la alerta conserva sus datos aunque `pendingRescue` cambie después de
+    /// mostrarse; antes, si `pendingRescue` llegaba a nil, el botón salía sin hacer nada
+    /// y sin avisar. Ningún camino de esta función termina ya sin restaurar la base o
+    /// sin decir por qué no lo hizo.
+    func retryRescuedDatabase(_ presented: AppleDatabaseRescueMarker? = nil) {
+        guard let marker = presented ?? pendingRescue ?? Self.readMarker(at: markerURL) else {
+            Self.log("Reintentar apertura sin marcador de rescate en \(markerURL.path)")
+            updateReasonAndRepresent(
+                "No se encontró el aviso de rescate en disco. Abre Copias de seguridad para restaurar una copia."
+            )
+            return
+        }
+        if pendingRescue == nil {
+            pendingRescue = marker
+        }
         isWorking = true
         defer { isWorking = false }
 
-        let backupURL = URL(fileURLWithPath: marker.backupPath)
-        guard fileManager.fileExists(atPath: backupURL.path), canOpenAsSQLiteDatabase(at: backupURL) else {
+        do {
+            try Self.reinstateRescuedDatabase(
+                from: URL(fileURLWithPath: marker.backupPath),
+                over: databaseURL,
+                fileManager: fileManager
+            )
+        } catch {
+            Self.log("No se pudo restaurar \(marker.backupPath): \(error.localizedDescription)")
             updateReasonAndRepresent(
-                "La base rescatada (\(marker.backupPath)) sigue sin poder abrirse. Restaura una copia de seguridad desde Copias de seguridad."
+                "No se pudo restaurar la base rescatada (\(marker.backupPath)): \(error.localizedDescription) Restaura una copia de seguridad desde Copias de seguridad."
             )
             return
         }
 
-        do {
-            // El reemplazo es atómico: `removeItem` + `copyItem` dejaba la ruta de la
-            // base activa sin fichero durante la copia, con el driver de SQLDelight
-            // abierto sobre ella. Esa es la misma situación que hacía abortar el proceso
-            // en el borrado total (`vnode unlinked while in use` → `SQLITE_IOERR`), y si
-            // la copia fallaba a mitad dejaba a la docente sin base ninguna.
-            let stagingURL = databaseURL
-                .deletingLastPathComponent()
-                .appendingPathComponent("rescue-\(UUID().uuidString).sqlite", isDirectory: false)
-            try fileManager.copyItem(at: backupURL, to: stagingURL)
-            defer { try? fileManager.removeItem(at: stagingURL) }
+        Self.log("Base rescatada restaurada desde \(marker.backupPath)")
+        clearMarker()
+        // La copia ya vuelve a ser la base activa: no hay datos apartados de los que avisar.
+        Self.acknowledgeQuarantine(
+            upTo: Date(timeIntervalSince1970: TimeInterval(marker.timestampEpochSeconds)),
+            defaults: defaults
+        )
+        onRestored()
+    }
 
-            for suffix in ["-wal", "-shm"] {
-                let active = URL(fileURLWithPath: databaseURL.path + suffix)
-                if fileManager.fileExists(atPath: active.path) {
-                    try fileManager.removeItem(at: active)
-                }
-            }
-
-            if fileManager.fileExists(atPath: databaseURL.path) {
-                _ = try fileManager.replaceItemAt(databaseURL, withItemAt: stagingURL)
-            } else {
-                try fileManager.moveItem(at: stagingURL, to: databaseURL)
-            }
-
-            for suffix in ["-wal", "-shm"] {
-                let source = URL(fileURLWithPath: marker.backupPath + suffix)
-                if fileManager.fileExists(atPath: source.path) {
-                    try? fileManager.copyItem(at: source, to: URL(fileURLWithPath: databaseURL.path + suffix))
-                }
-            }
-            clearMarker()
-            // La copia ya vuelve a ser la base activa: no hay datos apartados de los que avisar.
-            Self.acknowledgeQuarantine(upTo: Date(timeIntervalSince1970: TimeInterval(marker.timestampEpochSeconds)))
-            AppleBackupService.shared.needsRestart = true
-        } catch {
-            updateReasonAndRepresent("No se pudo restaurar la base rescatada: \(error.localizedDescription)")
+    /// Pone la base rescatada como base activa.
+    ///
+    /// Se instala una instantánea hecha con la API de backup de SQLite (la misma que usa
+    /// `AppleBackupService.restoreBackup`) y no una copia del fichero tal cual:
+    /// - la instantánea integra el WAL de la copia, así que no hay que llevar sus
+    ///   `-wal`/`-shm` junto a la base activa (antes se copiaban, y un `-shm` ajeno al
+    ///   lado de una base es justo lo que SQLite no espera encontrar);
+    /// - la lectura en solo lectura de una base WAL sin `-wal` al lado falla con
+    ///   «unable to open database file» aunque la base esté intacta;
+    ///   `materializeSnapshot` reintenta sobre un duplicado temporal en ese caso, donde
+    ///   la comprobación anterior (`canOpenAsSQLiteDatabase`) solo devolvía `false`;
+    /// - la instantánea pasa `PRAGMA integrity_check` antes de tocar la base activa, y
+    ///   si algo falla el error dice qué, en vez de un «sigue sin poder abrirse» genérico.
+    ///
+    /// El reemplazo es atómico: `removeItem` + `copyItem` dejaba la ruta de la base activa
+    /// sin fichero durante la copia, con el driver de SQLDelight abierto sobre ella (ver
+    /// `vnode unlinked while in use` en el borrado total).
+    nonisolated static func reinstateRescuedDatabase(
+        from backupURL: URL,
+        over databaseURL: URL,
+        fileManager: FileManager = .default
+    ) throws {
+        guard fileManager.fileExists(atPath: backupURL.path) else {
+            throw NSError(
+                domain: "AppleDatabaseRescueService",
+                code: 404,
+                userInfo: [NSLocalizedDescriptionKey: "La base rescatada ya no está en disco."]
+            )
         }
+
+        let stagingURL = databaseURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("rescue-\(UUID().uuidString).sqlite", isDirectory: false)
+        defer {
+            for suffix in ["", "-wal", "-shm", "-journal"] {
+                try? fileManager.removeItem(at: URL(fileURLWithPath: stagingURL.path + suffix))
+            }
+        }
+        try AppleSQLiteBackupValidator.materializeSnapshot(from: backupURL, to: stagingURL)
+
+        for suffix in ["-wal", "-shm"] {
+            let active = URL(fileURLWithPath: databaseURL.path + suffix)
+            if fileManager.fileExists(atPath: active.path) {
+                try fileManager.removeItem(at: active)
+            }
+        }
+
+        if fileManager.fileExists(atPath: databaseURL.path) {
+            _ = try fileManager.replaceItemAt(databaseURL, withItemAt: stagingURL)
+        } else {
+            try fileManager.moveItem(at: stagingURL, to: databaseURL)
+        }
+    }
+
+    /// Tras sustituir la base, la app no puede seguir con el driver abierto: sus consultas
+    /// fallan con `SQLITE_IOERR_VNODE` (6922) hasta que se reinicia. En Mac la capa
+    /// «Reiniciando MiGestor…» prometía un reinicio automático que nadie hacía; ahora se
+    /// hace como tras «Restaurar copia», con un momento para que se vea la capa. En iPad
+    /// la capa pide cerrar y abrir la app, como al restaurar una copia.
+    static func requireRestart() {
+        AppleBackupService.shared.needsRestart = true
+        #if os(macOS)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+            restartMacAppAfterDatabaseSwap()
+        }
+        #endif
+    }
+
+    /// `print` y el `println` de Kotlin no llegan al registro unificado de macOS; sin
+    /// esto, el 2026-11-29 no quedó rastro de por qué el botón no restauró la base.
+    private nonisolated static func log(_ message: String) {
+        NSLog("[AppleDatabaseRescue] %@", message)
     }
 
     /// Fecha hasta la que la docente ya sabe de las bases apartadas. Una fecha y no un id:
@@ -131,8 +215,7 @@ final class AppleDatabaseRescueService: ObservableObject {
         return item.quarantinedAt.timeIntervalSince1970 <= until
     }
 
-    static func acknowledgeQuarantine(upTo date: Date) {
-        let defaults = UserDefaults.standard
+    static func acknowledgeQuarantine(upTo date: Date, defaults: UserDefaults = .standard) {
         let current = defaults.double(forKey: quarantineAcknowledgedUntilKey)
         defaults.set(max(current, date.timeIntervalSince1970), forKey: quarantineAcknowledgedUntilKey)
     }
@@ -153,31 +236,23 @@ final class AppleDatabaseRescueService: ObservableObject {
         // Un botón de alerta siempre cierra la alerta nativa; forzamos el ciclo
         // false -> true para que SwiftUI la vuelva a mostrar con el mensaje actualizado.
         isAlertPresented = false
-        DispatchQueue.main.async { [weak self] in
+        // Con un solo salto de bucle (`async`) la alerta se pedía de nuevo mientras aún
+        // se cerraba la del botón pulsado: el aviso con el motivo nuevo dependía del
+        // orden en que SwiftUI resolviera las dos cosas. Se espera a que acabe el cierre.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
             self?.isAlertPresented = true
         }
     }
 
     private func clearMarker() {
-        try? fileManager.removeItem(at: markerURL)
+        do {
+            if fileManager.fileExists(atPath: markerURL.path) {
+                try fileManager.removeItem(at: markerURL)
+            }
+        } catch {
+            Self.log("No se pudo borrar el marcador \(markerURL.path): \(error.localizedDescription)")
+        }
         pendingRescue = nil
         isAlertPresented = false
-    }
-
-    private func canOpenAsSQLiteDatabase(at url: URL) -> Bool {
-        var db: OpaquePointer?
-        // sqlite3_open_v2 puede dejar un handle asignado incluso cuando devuelve un
-        // error (no solo cuando devuelve SQLITE_OK), así que el defer que lo cierra
-        // se registra antes de comprobar el resultado, no después.
-        defer { sqlite3_close(db) }
-        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else {
-            return false
-        }
-        var statement: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "PRAGMA user_version;", -1, &statement, nil) == SQLITE_OK else {
-            return false
-        }
-        defer { sqlite3_finalize(statement) }
-        return sqlite3_step(statement) == SQLITE_ROW
     }
 }

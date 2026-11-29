@@ -93,6 +93,7 @@
 		15AE31A8A619D2F394383A66 /* KmpFlowSupport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88590DE40405667ADB84E5CF /* KmpFlowSupport.swift */; };
 		15B5532C3730939CF3945119 /* SettingsDangerZoneView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0998A4D4BC5E85BB92250336 /* SettingsDangerZoneView.swift */; };
 		15B5C7443B2944C59942F07A /* TeacherRadarStudentInsightRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AD45ACA95D963773FDADD4C /* TeacherRadarStudentInsightRow.swift */; };
+		160DCE53FB2B0B4EA8DAB58D /* AppleDatabaseRescueServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A0EC4A3D278640A7264B42D /* AppleDatabaseRescueServiceTests.swift */; };
 		168F6C7928081E49CBA0773F /* SdaTournamentsHubModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA8DE6ADD66A71F981C50848 /* SdaTournamentsHubModel.swift */; };
 		16A0E5A9486A6222634E9645 /* NotebookQuickKeypadDock.swift in Sources */ = {isa = PBXBuildFile; fileRef = 879D485471F6F7037D782483 /* NotebookQuickKeypadDock.swift */; };
 		178713BF4688D84DFD9E6B12 /* GradeReportDispatchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E9400117477EBE7766B1004 /* GradeReportDispatchSheet.swift */; };
@@ -1431,6 +1432,7 @@
 		78D342F2953510BDA01694A6 /* NotebookModuleTypes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookModuleTypes.swift; sourceTree = "<group>"; };
 		78E88B21BBD0EF622338678A /* BackupStatusHero.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupStatusHero.swift; sourceTree = "<group>"; };
 		7A021A715AC8F47D8E5B7125 /* NotebookModuleClosingReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookModuleClosingReview.swift; sourceTree = "<group>"; };
+		7A0EC4A3D278640A7264B42D /* AppleDatabaseRescueServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleDatabaseRescueServiceTests.swift; sourceTree = "<group>"; };
 		7A174FF35F83FA5279AAE744 /* PlannerClassKitPDFRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerClassKitPDFRenderer.swift; sourceTree = "<group>"; };
 		7A6E850F1ED39803C5EB2E6A /* SchoolCalendarEventsOverviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SchoolCalendarEventsOverviewSheet.swift; sourceTree = "<group>"; };
 		7B252E2D9B95CDC6CB59B9A3 /* NotebookHiddenColumnsSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookHiddenColumnsSheet.swift; sourceTree = "<group>"; };
@@ -1840,6 +1842,7 @@
 				E507A59A000F4DE5BCE342F9 /* AppleBackupIntegrityTests.swift */,
 				6792DA4E9E06E76D097D1A9A /* AppleBackupRetentionTests.swift */,
 				1FC693E41E495837C3004E57 /* AppleCalendarReconcilerTests.swift */,
+				7A0EC4A3D278640A7264B42D /* AppleDatabaseRescueServiceTests.swift */,
 				51882E52C46262210355378A /* AppleEncryptedBackupTests.swift */,
 				4021E94B7841F84B4854D469 /* AppSecretVaultTests.swift */,
 				B08243F19E14DB7BCAC9CADA /* AttendanceMatrixStatsTests.swift */,
@@ -2802,6 +2805,7 @@
 				4C3D5628A5A4E5CC5BD4AC97 /* AppleBackupIntegrityTests.swift in Sources */,
 				85C14A3146CE690A098DA35F /* AppleBackupRetentionTests.swift in Sources */,
 				27E1E108F812E349B845DA1A /* AppleCalendarReconcilerTests.swift in Sources */,
+				160DCE53FB2B0B4EA8DAB58D /* AppleDatabaseRescueServiceTests.swift in Sources */,
 				F27FC07EC1367E7B0B0254AD /* AppleEncryptedBackupTests.swift in Sources */,
 				4C82A920DFE3D14AF5222276 /* AttendanceMatrixStatsTests.swift in Sources */,
 				476378FD8D9C3FE8E0E71F2A /* BracketTreeLayoutTests.swift in Sources */,

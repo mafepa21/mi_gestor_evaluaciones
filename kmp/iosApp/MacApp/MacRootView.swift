@@ -148,7 +148,7 @@ struct MacRootView: View {
             presenting: rescueService.pendingRescue
         ) { marker in
             Button("Reintentar apertura") {
-                rescueService.retryRescuedDatabase()
+                rescueService.retryRescuedDatabase(marker)
             }
             Button("Abrir copias de seguridad") {
                 openWindow(id: MacDesktopWindowID.backups.rawValue)

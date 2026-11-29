@@ -29,6 +29,7 @@ El formato sigue una variante practica de Keep a Changelog:
 
 - Copia aislada del Mac y `xcodebuild test`: ya no se cuelgan pidiendo permiso del Llavero ni tocan la bóveda real. Solo en DEBUG y con la señal de pruebas (`XCTestConfigurationFilePath`), `AppSecretVault.shared` usa una clave en memoria y su propio fichero `secret-vault-pruebas.enc`, que se borra al arrancar; `IosKeychainStore` manda también a esa bóveda el servicio de sync de escritorio. Antes, la suite de pruebas escribía en `secret-vault.enc` real con la clave maestra real. En Release no cambia nada.
 - Lesiones: al arrancar con lesiones activas la app se cerraba al iterar en Swift un `Map<Long, …>` de Kotlin; ahora el caso de uso devuelve una lista (encontrado en QA del Mac con datos inventados).
+- Alumnado (Mac): una sola etiqueta «Lesión» por fila; la de debajo del nombre se cortaba («Lesi…») y repetía la de la columna «Seguimiento».
 
 ### Verification
 

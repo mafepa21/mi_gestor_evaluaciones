@@ -278,6 +278,7 @@
 		43101C459EA2DE9D65B9E71B /* PlannerSessionComposerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCB48C7B33C7EB638C18CEF5 /* PlannerSessionComposerSheet.swift */; };
 		4364A52E4E6E9290011C6F0D /* WebPortalPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 189942B4AE6622BAF98B5F34 /* WebPortalPublisher.swift */; };
 		440351B56EAE67764CF69FE8 /* PhysicalTestsImportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 85B4496675F03A7009E2F05A /* PhysicalTestsImportTests.swift */; };
+		4570EA91C7F60CC8A5437180 /* NotebookGroupHistorySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4DD291EE09E115162D56240 /* NotebookGroupHistorySheet.swift */; };
 		45B1E73E6B999CE726A2E811 /* NotebookCoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5383F2114C4AEB7D37E9F3AD /* NotebookCoverView.swift */; };
 		45F9846BAF1C37A78C3161A9 /* WebPortalSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 789DC55401BCA9367C2B7E38 /* WebPortalSheet.swift */; };
 		45FF8F85841D98EF5C21507D /* WebPortalGradeSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DAE1038F397708C52AC2441 /* WebPortalGradeSettings.swift */; };
@@ -503,6 +504,7 @@
 		784EA4B87172C9AB896017AD /* TournamentRegistrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8876B438DCEBEAA8FA4D2DCE /* TournamentRegistrationTests.swift */; };
 		78A071A272E2BC12FABF66B2 /* AppleFoundationReportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 27176C9EB76172D41191833D /* AppleFoundationReportService.swift */; };
 		78B97083FE9B1750751CDE91 /* WebSubmissionSharingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F820A9794C4DB242A462CC03 /* WebSubmissionSharingTests.swift */; };
+		78D26D3AFC1DA36F28ACC6E6 /* KmpBridge+WorkGroupHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BC7C44057954903B5E99FAD /* KmpBridge+WorkGroupHistory.swift */; };
 		79038D66BB6E3B268F91CE8F /* KmpBridge+Planner.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEBB2CA87CBCB3E4059CF73F /* KmpBridge+Planner.swift */; };
 		798B026F6A613D8096C83A08 /* TeacherTermNoteEditor.swift in Sources */ = {isa = PBXBuildFile; fileRef = E6E963AC50763BBD8E21C700 /* TeacherTermNoteEditor.swift */; };
 		79C4AFB74B06C1976052554F /* PlannerModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F08CE3BCBD53B85A89136EF /* PlannerModels.swift */; };
@@ -575,6 +577,7 @@
 		87BB68F7B58B9FE65C807459 /* SchoolCalendarEventsOverviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A6E850F1ED39803C5EB2E6A /* SchoolCalendarEventsOverviewSheet.swift */; };
 		888E29883337F7C3E9D234FD /* AppleBackupIntegrity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E8AEEE565E127C4C51299DC /* AppleBackupIntegrity.swift */; };
 		89013556D55F71CF47DC67A5 /* TournamentLiveState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 411B6EF91F5B41BCF75CD90C /* TournamentLiveState.swift */; };
+		898B98252C0BB1171011A052 /* NotebookGroupHistorySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4DD291EE09E115162D56240 /* NotebookGroupHistorySheet.swift */; };
 		89A42DAB37443B7552C21222 /* AppleAppEnvironment.swift in Sources */ = {isa = PBXBuildFile; fileRef = 996E1D0739D88B5507B110B6 /* AppleAppEnvironment.swift */; };
 		89A594F1D240139817250095 /* ScheduleAnalytics.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A184333CCDE389B2E935A9D /* ScheduleAnalytics.swift */; };
 		89CFFF0BE042923FABF74C79 /* MeetingActaPDF.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6ED32EAFF51BE275270F5F2A /* MeetingActaPDF.swift */; };
@@ -742,6 +745,7 @@
 		B0E826181DFA287ECBDB84D5 /* SupportMeasureShared.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA7EEE397867C9AB1B682637 /* SupportMeasureShared.swift */; };
 		B0F7E34005E02379B30B1143 /* PlannerWorkspaceViewModel+MonthBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C86C64A594DC6C7C61B90D /* PlannerWorkspaceViewModel+MonthBoard.swift */; };
 		B1EDD894F23E2AEA15628F17 /* DashboardProactiveInsight.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD1C7AE3703AF328A706E700 /* DashboardProactiveInsight.swift */; };
+		B205AD979A18CFC6ECF6FF90 /* KmpBridge+WorkGroupHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BC7C44057954903B5E99FAD /* KmpBridge+WorkGroupHistory.swift */; };
 		B20B74F08202FFF9657EF528 /* PlannerWorkspaceIOS.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8AFC9FBC11C0B8B50E847112 /* PlannerWorkspaceIOS.swift */; };
 		B24F51E7FA5D688CC7914FCF /* RubricsStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 368016D041EDBFDB4E2A7D0E /* RubricsStyle.swift */; };
 		B2F16AEE942D0CFE6FE12FE4 /* PlannerJournalDetailPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0176FC5D534ADFA4ACFC6F20 /* PlannerJournalDetailPane.swift */; };
@@ -1360,6 +1364,7 @@
 		5ADD746834EBC2A6B190831A /* PhysicalTestsColumnCreationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicalTestsColumnCreationPolicy.swift; sourceTree = "<group>"; };
 		5B761B79B2DAC362C89D5A8A /* EducamosSMTemplateService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EducamosSMTemplateService.swift; sourceTree = "<group>"; };
 		5BA1F288BF073BB3431CF16E /* NotebookModuleSupportActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookModuleSupportActions.swift; sourceTree = "<group>"; };
+		5BC7C44057954903B5E99FAD /* KmpBridge+WorkGroupHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KmpBridge+WorkGroupHistory.swift"; sourceTree = "<group>"; };
 		5D2393B3D0CC9F2F4E355E4C /* KmpBridge+BulletinBase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KmpBridge+BulletinBase.swift"; sourceTree = "<group>"; };
 		5D56DE443EAEED31903DC305 /* PlannerSequenceGanttView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerSequenceGanttView.swift; sourceTree = "<group>"; };
 		5D65A30D16117DE7638B854E /* AppleFoundationClassKitService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleFoundationClassKitService.swift; sourceTree = "<group>"; };
@@ -1627,6 +1632,7 @@
 		C40AB5AD5137D95F9DBD3912 /* EvaluationCriterionSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EvaluationCriterionSection.swift; sourceTree = "<group>"; };
 		C48685400DA2F4585BF2E427 /* BulletinBaseReportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BulletinBaseReportTests.swift; sourceTree = "<group>"; };
 		C4C1E1B76E5DBB44F345571D /* RubricMatrixLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RubricMatrixLayoutTests.swift; sourceTree = "<group>"; };
+		C4DD291EE09E115162D56240 /* NotebookGroupHistorySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookGroupHistorySheet.swift; sourceTree = "<group>"; };
 		C4DF051FC8473FCD24BCC26C /* AppleBridgeBootstrap.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleBridgeBootstrap.swift; sourceTree = "<group>"; };
 		C5023668C22688C4DDA892A0 /* PhysicalTestNotebookPlacementTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicalTestNotebookPlacementTests.swift; sourceTree = "<group>"; };
 		C520758F3BD01731CA8DD507 /* WebSubmissionPublishSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSubmissionPublishSheet.swift; sourceTree = "<group>"; };
@@ -2191,6 +2197,7 @@
 				8D36E2B0E0781B7DF8B043A2 /* KmpBridge+Tournaments.swift */,
 				DE312BA57F9A792774CDB233 /* KmpBridge+TypeConverters.swift */,
 				EAB9EAD726530D8C61519E3E /* KmpBridge+WebForms.swift */,
+				5BC7C44057954903B5E99FAD /* KmpBridge+WorkGroupHistory.swift */,
 				826C73D54773EA5512792FAF /* KmpBridge+WorkGroupMarks.swift */,
 				4A47C8FEAEAB280FF9E56FDA /* KmpBridgeModels.swift */,
 				88590DE40405667ADB84E5CF /* KmpFlowSupport.swift */,
@@ -2410,6 +2417,7 @@
 				1BD759479FF5E71467F7276D /* NotebookGridContent.swift */,
 				A8B3BE9F44CA518C26426C79 /* NotebookGridStyle.swift */,
 				DBAB767831B374EE9C56A739 /* NotebookGroupBoardView.swift */,
+				C4DD291EE09E115162D56240 /* NotebookGroupHistorySheet.swift */,
 				8EBDAF3716C6F8630C06F767 /* NotebookGroupImportPreviewSheet.swift */,
 				2A63C3DA4B9E97ACDAA83D53 /* NotebookGroupManagementSheet.swift */,
 				7B252E2D9B95CDC6CB59B9A3 /* NotebookHiddenColumnsSheet.swift */,
@@ -2546,6 +2554,34 @@
 				7B6269F60689E51D017ECE88 /* Tournament */,
 			);
 			path = App;
+			sourceTree = "<group>";
+		};
+		"TEMP_0F381E43-AC31-45F7-BC63-D3C2FAB42383" /* .claude */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = .claude;
+			sourceTree = "<group>";
+		};
+		"TEMP_93A369B0-7091-43E1-8C6B-79A374AA6398" /* .claude */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = .claude;
+			sourceTree = "<group>";
+		};
+		"TEMP_C3741ADC-9EA7-44C6-9D9E-07587AAADB19" /* .claude */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = .claude;
+			sourceTree = "<group>";
+		};
+		"TEMP_E4081655-6F0C-4281-B744-2B4F35D29E1D" /* .claude */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = .claude;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -3034,6 +3070,7 @@
 				05A9FE080CF70724B151F746 /* KmpBridge+Tournaments.swift in Sources */,
 				F07679375EA6CB9F134BB877 /* KmpBridge+TypeConverters.swift in Sources */,
 				0DB15A5D839EF35D8A33E231 /* KmpBridge+WebForms.swift in Sources */,
+				78D26D3AFC1DA36F28ACC6E6 /* KmpBridge+WorkGroupHistory.swift in Sources */,
 				F517067026DC1ECB2DE8EB08 /* KmpBridge+WorkGroupMarks.swift in Sources */,
 				A891426FA79E3A7AB4670107 /* KmpBridge.swift in Sources */,
 				FD2174F0F00D3AED49472BA1 /* KmpBridgeModels.swift in Sources */,
@@ -3117,6 +3154,7 @@
 				25030D55953EC835EE1792DD /* NotebookGridContent.swift in Sources */,
 				516DB7D6A6207518A3B07D54 /* NotebookGridStyle.swift in Sources */,
 				7E60D94B359863555C1F6737 /* NotebookGroupBoardView.swift in Sources */,
+				898B98252C0BB1171011A052 /* NotebookGroupHistorySheet.swift in Sources */,
 				615479D01B6F8E8F678BEE7B /* NotebookGroupImportPreviewSheet.swift in Sources */,
 				C8FFAFE5E4157F90035D3A27 /* NotebookGroupManagementSheet.swift in Sources */,
 				DAE6053C0723B1F6576BE406 /* NotebookHiddenColumnsSheet.swift in Sources */,
@@ -3541,6 +3579,7 @@
 				D03BDDCBAA284944F7695306 /* KmpBridge+Tournaments.swift in Sources */,
 				DA5618E34C26A320E830C60E /* KmpBridge+TypeConverters.swift in Sources */,
 				CC871883DB2586C8F0FD5293 /* KmpBridge+WebForms.swift in Sources */,
+				B205AD979A18CFC6ECF6FF90 /* KmpBridge+WorkGroupHistory.swift in Sources */,
 				863914B7E9419F838E1AA8B0 /* KmpBridge+WorkGroupMarks.swift in Sources */,
 				B7CB07BCB74E309D55528193 /* KmpBridge.swift in Sources */,
 				B7F027000353B51BD33360B0 /* KmpBridgeModels.swift in Sources */,
@@ -3608,6 +3647,7 @@
 				75DAA59B8CF537FD4469E859 /* NotebookGridContent.swift in Sources */,
 				0BC22D63E601A057D766AC00 /* NotebookGridStyle.swift in Sources */,
 				DE6AFA926D29786B8E7A5148 /* NotebookGroupBoardView.swift in Sources */,
+				4570EA91C7F60CC8A5437180 /* NotebookGroupHistorySheet.swift in Sources */,
 				5A5F174D408608047F90525A /* NotebookGroupImportPreviewSheet.swift in Sources */,
 				688E805B2C9FB993411EDAED /* NotebookGroupManagementSheet.swift in Sources */,
 				7022D3558D3683BF04051378 /* NotebookHiddenColumnsSheet.swift in Sources */,

@@ -338,6 +338,10 @@ struct NotebookGroupBoardView: View {
     let onGenerateCooperative: () -> Void
 
     @State private var showingAutoCompose = false
+    @State private var showingHistory = false
+    @State private var historyCount = 0
+    @State private var activeFeedback = WorkGroupActiveFeedbackIndex()
+    @State private var feedbackTarget: ActiveFeedbackTarget?
     @State private var targetedColumnKey: String?
     @State private var isSelecting = false
     @State private var selectedStudentIds = Set<Int64>()
@@ -441,13 +445,18 @@ struct NotebookGroupBoardView: View {
         .onAppear {
             seedDraft()
             reloadMarks()
+            reloadHistoryAndFeedback()
         }
         .appOnChange(of: groupSignature) { _ in
             seedDraft()
             reloadMarks()
+            reloadHistoryAndFeedback()
         }
         .onReceive(NotificationCenter.default.publisher(for: .workGroupMarksDidChange)) { _ in
             reloadMarks()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .workGroupHistoryDidChange)) { _ in
+            reloadHistoryAndFeedback()
         }
         .alert(
             "No se pudo guardar la marca",
@@ -491,26 +500,92 @@ struct NotebookGroupBoardView: View {
                     classId: bridge.currentNotebookClassId,
                     studentCount: students.count,
                     marks: marks,
-                    classSituations: classSituations
+                    classSituations: classSituations,
+                    historyCount: historyCount,
+                    hasCurrentGroups: !data.sheet.workGroupMembers.isEmpty,
+                    activeCommentCount: activeFeedback.totalCommentCount
                 ) { choice in
                     let tabId = NotebookWorkGroupPolicy.canonicalTabId(
                         tabs: data.sheet.tabs,
                         requestedTabId: bridge.selectedNotebookTabId,
                         selectedTabId: bridge.selectedNotebookTabId
-                    ) ?? data.sheet.tabs.first?.id
-                    let composed = bridge.autoComposeNotebookWorkGroups(
-                        groupCount: choice.groupCount,
-                        strategy: choice.strategy,
-                        mixSex: choice.mixSex,
-                        spreadInjured: choice.spreadInjured,
-                        learningSituationId: choice.situationId,
-                        tabId: tabId,
-                        skill: choice.skill
-                    )
-                    draft.applyComposed(composed, tabId: tabId ?? "", learningSituationId: choice.situationId)
-                    reloadMarks()
-                    onToast("Grupos creados", .success)
+                    ) ?? data.sheet.tabs.first?.id ?? ""
+                    let classId = data.sheet.classId
+                    let currentSnapshotGroups = groups
+                    let currentSnapshotMembers = data.sheet.workGroupMembers
+                    let situationTitles = Dictionary(classSituations.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+
+                    Task { @MainActor in
+                        let historyInput = try? await bridge.buildWorkGroupComposeHistoryInput(
+                            classId: classId,
+                            activeGroups: currentSnapshotGroups,
+                            activeMembers: currentSnapshotMembers,
+                            avoidRepeatedGroups: choice.avoidRepeatedGroups,
+                            useFeedbackComments: choice.useFeedbackComments
+                        )
+                        let archived = try? await bridge.archiveCurrentWorkGroupsToHistory(
+                            classId: classId,
+                            tabId: tabId,
+                            groups: currentSnapshotGroups,
+                            members: currentSnapshotMembers,
+                            situationTitlesById: situationTitles,
+                            strategy: choice.strategy,
+                            clearActiveFeedback: true
+                        )
+                        let composed = bridge.autoComposeNotebookWorkGroups(
+                            groupCount: choice.groupCount,
+                            strategy: choice.strategy,
+                            mixSex: choice.mixSex,
+                            spreadInjured: choice.spreadInjured,
+                            learningSituationId: choice.situationId,
+                            tabId: tabId,
+                            skill: choice.skill,
+                            history: historyInput
+                        )
+                        draft.applyComposed(composed, tabId: tabId, learningSituationId: choice.situationId)
+                        reloadMarks()
+                        reloadHistoryAndFeedback()
+                        onToast(
+                            archived != nil ? "Grupos creados (anteriores guardados en historial)" : "Grupos creados",
+                            .success
+                        )
+                    }
                 }
+            }
+        }
+        .sheet(isPresented: $showingHistory) {
+            if let data {
+                let tabId = NotebookWorkGroupPolicy.canonicalTabId(
+                    tabs: data.sheet.tabs,
+                    requestedTabId: bridge.selectedNotebookTabId,
+                    selectedTabId: bridge.selectedNotebookTabId
+                ) ?? data.sheet.tabs.first?.id ?? ""
+                let studentsById = Dictionary(students.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let situationTitles = Dictionary(classSituations.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+                NotebookGroupHistorySheet(
+                    bridge: bridge,
+                    classId: data.sheet.classId,
+                    tabId: tabId,
+                    currentGroups: groups,
+                    currentMembers: data.sheet.workGroupMembers,
+                    studentsById: studentsById,
+                    situationTitlesById: situationTitles,
+                    onRestored: {
+                        seedDraft()
+                        reloadMarks()
+                        reloadHistoryAndFeedback()
+                    },
+                    onToast: onToast
+                )
+            }
+        }
+        .sheet(item: $feedbackTarget) { target in
+            WorkGroupFeedbackEditorSheet(
+                mode: target.mode,
+                initialTag: target.initialTag,
+                initialComment: target.initialComment
+            ) { newTag, newComment in
+                saveActiveFeedback(target: target, tag: newTag, comment: newComment)
             }
         }
     }
@@ -572,7 +647,31 @@ struct NotebookGroupBoardView: View {
             .keyboardShortcut("n", modifiers: [.command, .shift])
             .accessibilityLabel("Nuevo grupo")
 
+            Button {
+                showingHistory = true
+            } label: {
+                if compact {
+                    Image(systemName: "clock.arrow.circlepath").frame(minWidth: 32, minHeight: 32)
+                } else {
+                    Label(
+                        historyCount > 0 ? "Historial (\(historyCount))" : "Historial",
+                        systemImage: "clock.arrow.circlepath"
+                    )
+                    .frame(minHeight: 32)
+                }
+            }
+            .groupGlassButton(circular: compact)
+            .accessibilityLabel(historyCount > 0 ? "Historial, \(historyCount) guardados" : "Historial de grupos")
+            .help("Ver agrupamientos anteriores y comentarios")
+
             Menu {
+                Button {
+                    archiveCurrentGroupsManually()
+                } label: {
+                    Label("Guardar en historial", systemImage: "archivebox")
+                }
+                .disabled(groups.isEmpty || (data?.sheet.workGroupMembers.isEmpty ?? true))
+                Divider()
                 Button(action: onImportExcel) {
                     Label("Importar desde Excel", systemImage: "square.and.arrow.down")
                 }
@@ -720,6 +819,20 @@ struct NotebookGroupBoardView: View {
             .lineLimit(1)
             .frame(minHeight: 18)
 
+            let groupComment = activeFeedback.groupComment(for: group.id)
+            if !groupComment.isEmpty {
+                Button {
+                    openGroupCommentEditor(for: group)
+                } label: {
+                    Label(groupComment, systemImage: "text.bubble.fill")
+                        .font(.caption)
+                        .foregroundStyle(NotebookStyle.primaryTint)
+                        .lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                .help(groupComment)
+            }
+
             ScrollView {
                 LazyVGrid(
                     columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: innerColumns),
@@ -770,6 +883,12 @@ struct NotebookGroupBoardView: View {
             } label: {
                 Label("Cambiar nombre…", systemImage: "pencil")
             }
+            Button {
+                openGroupCommentEditor(for: group)
+            } label: {
+                let hasComment = !activeFeedback.groupComment(for: group.id).isEmpty
+                Label(hasComment ? "Editar comentario del grupo…" : "Añadir comentario al grupo…", systemImage: "text.bubble")
+            }
             Menu {
                 Picker("Situación de aprendizaje", selection: Binding(
                     get: { group.learningSituationId },
@@ -819,6 +938,7 @@ struct NotebookGroupBoardView: View {
         let isSelected = selectedStudentIds.contains(student.id)
         let name = "\(student.lastName), \(student.firstName)"
         let dragIds = isSelected ? Array(selectedStudentIds) : [student.id]
+        let memberFeedback = currentGroupId.flatMap { activeFeedback.feedback(groupId: $0, studentId: student.id) }
         return HStack(spacing: 6) {
             if isSelecting || isSelected {
                 Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -828,8 +948,23 @@ struct NotebookGroupBoardView: View {
             Text(name)
                 .font(.subheadline)
                 .lineLimit(dynamicTypeSize >= .accessibility1 ? 2 : 1)
-            if let mark = marks[student.id] {
+            if marks[student.id] != nil || memberFeedback != nil {
                 if !compactWidth { Spacer(minLength: 0) }
+            }
+            if let feedback = memberFeedback {
+                let icon = feedback.tag != .none ? feedback.tag.systemImage : "text.bubble.fill"
+                let tint = feedback.tag != .none ? feedback.tag.tint : NotebookStyle.primaryTint
+                let helpText = [
+                    feedback.tag != .none ? feedback.tag.title : nil,
+                    feedback.comment.isEmpty ? nil : feedback.comment
+                ].compactMap { $0 }.joined(separator: " · ")
+                Image(systemName: icon)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .accessibilityHidden(true)
+                    .help(helpText)
+            }
+            if let mark = marks[student.id] {
                 Image(systemName: mark.systemImage)
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(mark.tint)
@@ -863,6 +998,27 @@ struct NotebookGroupBoardView: View {
             // Alternativa sin arrastre (teclado, puntero y VoiceOver).
             moveMenu(studentIds: dragIds, currentGroupId: currentGroupId) {
                 Text(dragIds.count > 1 ? "Mover \(dragIds.count) a…" : "Mover a…")
+            }
+            if let groupId = currentGroupId, groupId >= 0, dragIds.count == 1 {
+                Divider()
+                Button {
+                    openStudentFeedbackEditor(student: student, groupId: groupId)
+                } label: {
+                    let hasFeedback = memberFeedback != nil
+                    Label(hasFeedback ? "Editar comentario en grupo…" : "Comentario en grupo…", systemImage: "text.bubble")
+                }
+                Menu {
+                    ForEach(WorkGroupFeedbackTagUI.allCases) { tag in
+                        Button {
+                            quickSetFeedbackTag(tag, student: student, groupId: groupId)
+                        } label: {
+                            let isCurrent = (memberFeedback?.tag ?? .none) == tag
+                            Label(tag.title, systemImage: isCurrent ? "checkmark" : tag.systemImage)
+                        }
+                    }
+                } label: {
+                    Label("Valoración en grupo", systemImage: "tag")
+                }
             }
             Divider()
             markMenuItems(studentIds: dragIds)
@@ -1139,6 +1295,122 @@ struct NotebookGroupBoardView: View {
         guard let id else { return nil }
         return classSituations.first(where: { $0.id == id })?.title ?? "SA asociada"
     }
+
+    // MARK: Historial y comentarios de grupo
+
+    private func reloadHistoryAndFeedback() {
+        guard let classId = bridge.currentNotebookClassId else {
+            historyCount = 0
+            activeFeedback = WorkGroupActiveFeedbackIndex()
+            return
+        }
+        Task {
+            let snapshots = (try? await bridge.workGroupHistorySnapshots(classId: classId)) ?? []
+            let feedback = (try? await bridge.workGroupActiveFeedback(classId: classId)) ?? WorkGroupActiveFeedbackIndex()
+            await MainActor.run {
+                guard bridge.currentNotebookClassId == classId else { return }
+                historyCount = snapshots.count
+                activeFeedback = feedback
+            }
+        }
+    }
+
+    private func openGroupCommentEditor(for group: WorkGroupBoardDraft.GroupItem) {
+        guard !group.isTemporary else { return }
+        feedbackTarget = ActiveFeedbackTarget(
+            groupId: group.id,
+            studentId: WorkGroupActiveFeedback.companion.GROUP_LEVEL_STUDENT_ID,
+            mode: .group(groupName: group.name),
+            initialTag: .none,
+            initialComment: activeFeedback.groupComment(for: group.id)
+        )
+    }
+
+    private func openStudentFeedbackEditor(student: Student, groupId: Int64) {
+        let existing = activeFeedback.feedback(groupId: groupId, studentId: student.id)
+        feedbackTarget = ActiveFeedbackTarget(
+            groupId: groupId,
+            studentId: student.id,
+            mode: .student(studentName: "\(student.lastName), \(student.firstName)"),
+            initialTag: existing?.tag ?? .none,
+            initialComment: existing?.comment ?? ""
+        )
+    }
+
+    private func quickSetFeedbackTag(_ tag: WorkGroupFeedbackTagUI, student: Student, groupId: Int64) {
+        let existingComment = activeFeedback.feedback(groupId: groupId, studentId: student.id)?.comment ?? ""
+        let target = ActiveFeedbackTarget(
+            groupId: groupId,
+            studentId: student.id,
+            mode: .student(studentName: "\(student.lastName), \(student.firstName)"),
+            initialTag: tag,
+            initialComment: existingComment
+        )
+        saveActiveFeedback(target: target, tag: tag, comment: existingComment)
+    }
+
+    private func saveActiveFeedback(target: ActiveFeedbackTarget, tag: WorkGroupFeedbackTagUI, comment: String) {
+        guard let classId = bridge.currentNotebookClassId else { return }
+        Task {
+            do {
+                try await bridge.saveWorkGroupActiveFeedback(
+                    classId: classId,
+                    groupId: target.groupId,
+                    studentId: target.studentId,
+                    tag: tag,
+                    comment: comment
+                )
+                await MainActor.run {
+                    reloadHistoryAndFeedback()
+                    onToast("Comentario guardado", .success)
+                }
+            } catch {
+                await MainActor.run {
+                    onToast("No se pudo guardar el comentario", .warning)
+                }
+            }
+        }
+    }
+
+    private func archiveCurrentGroupsManually() {
+        guard let data else { return }
+        let tabId = NotebookWorkGroupPolicy.canonicalTabId(
+            tabs: data.sheet.tabs,
+            requestedTabId: bridge.selectedNotebookTabId,
+            selectedTabId: bridge.selectedNotebookTabId
+        ) ?? data.sheet.tabs.first?.id ?? ""
+        let situationTitles = Dictionary(classSituations.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        Task {
+            do {
+                let saved = try await bridge.archiveCurrentWorkGroupsToHistory(
+                    classId: data.sheet.classId,
+                    tabId: tabId,
+                    groups: groups,
+                    members: data.sheet.workGroupMembers,
+                    situationTitlesById: situationTitles,
+                    clearActiveFeedback: false
+                )
+                await MainActor.run {
+                    reloadHistoryAndFeedback()
+                    onToast(saved != nil ? "Agrupamiento guardado en historial" : "No hay grupos con alumnos para guardar", saved != nil ? .success : .warning)
+                }
+            } catch {
+                await MainActor.run {
+                    onToast("No se pudo guardar en el historial", .warning)
+                }
+            }
+        }
+    }
+}
+
+private struct ActiveFeedbackTarget: Identifiable {
+    let groupId: Int64
+    let studentId: Int64
+    let mode: WorkGroupFeedbackEditorSheet.Mode
+    let initialTag: WorkGroupFeedbackTagUI
+    let initialComment: String
+
+    var id: String { "\(groupId)-\(studentId)" }
 }
 
 /// Marca que no se pudo guardar: se ofrece «Reintentar» con los mismos datos.
@@ -1167,6 +1439,8 @@ struct NotebookAutoComposeChoice {
     let situationId: Int64?
     /// Solo con el criterio «Por nivel técnico».
     let skill: WorkGroupSkillRequest?
+    let avoidRepeatedGroups: Bool
+    let useFeedbackComments: Bool
 }
 
 private struct NotebookGroupAutoComposeSheet: View {
@@ -1175,6 +1449,9 @@ private struct NotebookGroupAutoComposeSheet: View {
     let studentCount: Int
     let marks: [Int64: WorkGroupMarkUI]
     let classSituations: [LearningSituation]
+    let historyCount: Int
+    let hasCurrentGroups: Bool
+    let activeCommentCount: Int
     let onCompose: (NotebookAutoComposeChoice) -> Void
 
     private static let skillStrategy = "skill_level"
@@ -1184,6 +1461,8 @@ private struct NotebookGroupAutoComposeSheet: View {
     @State private var strategy = "heterogeneous_grade"
     @State private var mixSex = true
     @State private var spreadInjured = true
+    @State private var avoidRepeatedGroups = true
+    @State private var useFeedbackComments = true
     @State private var oneLeaderPerGroup = true
     @State private var spreadLowBehaviour = true
     @State private var selectedSituationId: Int64? = nil
@@ -1198,6 +1477,9 @@ private struct NotebookGroupAutoComposeSheet: View {
         studentCount: Int,
         marks: [Int64: WorkGroupMarkUI],
         classSituations: [LearningSituation],
+        historyCount: Int = 0,
+        hasCurrentGroups: Bool = false,
+        activeCommentCount: Int = 0,
         onCompose: @escaping (NotebookAutoComposeChoice) -> Void
     ) {
         self.bridge = bridge
@@ -1205,6 +1487,9 @@ private struct NotebookGroupAutoComposeSheet: View {
         self.studentCount = studentCount
         self.marks = marks
         self.classSituations = classSituations
+        self.historyCount = historyCount
+        self.hasCurrentGroups = hasCurrentGroups
+        self.activeCommentCount = activeCommentCount
         self.onCompose = onCompose
         let suggested = max(2, min(6, studentCount / 4))
         _groupCount = State(initialValue: max(2, min(max(studentCount, 2), suggested)))
@@ -1259,12 +1544,12 @@ private struct NotebookGroupAutoComposeSheet: View {
                     }
                     Toggle("Mezclar chicos y chicas", isOn: $mixSex)
                     Toggle("Repartir alumnado lesionado", isOn: $spreadInjured)
+                    Toggle("Evitar repetir grupos anteriores", isOn: $avoidRepeatedGroups)
+                    Toggle("Tener en cuenta comentarios de grupo", isOn: $useFeedbackComments)
                 } header: {
                     Text("Reparto")
                 } footer: {
-                    if isSkill {
-                        Text(distributionFooter)
-                    }
+                    Text(combinedDistributionFooter)
                 }
 
                 if !classSituations.isEmpty {
@@ -1357,6 +1642,27 @@ private struct NotebookGroupAutoComposeSheet: View {
         return lines.joined(separator: " ")
     }
 
+    private var combinedDistributionFooter: String {
+        var parts: [String] = []
+        if isSkill {
+            let skillText = distributionFooter
+            if !skillText.isEmpty { parts.append(skillText) }
+        }
+        if hasCurrentGroups {
+            parts.append("Los grupos actuales pasarán al historial automáticamente.")
+        }
+        let totalReferences = historyCount + (hasCurrentGroups ? 1 : 0)
+        if avoidRepeatedGroups && totalReferences > 0 {
+            parts.append(totalReferences == 1
+                ? "Se consultará 1 agrupamiento anterior para variar parejas."
+                : "Se consultarán \(totalReferences) agrupamientos anteriores para variar parejas.")
+        }
+        if useFeedbackComments && activeCommentCount > 0 {
+            parts.append("Se aplicarán los comentarios y etiquetas de dinámica guardados.")
+        }
+        return parts.joined(separator: " ")
+    }
+
     // MARK: Acciones
 
     private func loadSelection() {
@@ -1397,7 +1703,9 @@ private struct NotebookGroupAutoComposeSheet: View {
                 mixSex: mixSex,
                 spreadInjured: spreadInjured,
                 situationId: selectedSituationId,
-                skill: skill
+                skill: skill,
+                avoidRepeatedGroups: avoidRepeatedGroups,
+                useFeedbackComments: useFeedbackComments
             )
         )
         dismiss()

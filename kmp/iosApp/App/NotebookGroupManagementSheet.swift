@@ -284,6 +284,18 @@ struct NotebookGroupManagementSheet: View {
                 boardMode = true
             }
 
+            if clearExisting {
+                let situationTitles = Dictionary(classSituations.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+                _ = try? await bridge.archiveCurrentWorkGroupsToHistory(
+                    classId: classId,
+                    tabId: resolvedTabId,
+                    groups: currentGroups,
+                    members: data.sheet.workGroupMembers,
+                    situationTitlesById: situationTitles,
+                    clearActiveFeedback: true
+                )
+            }
+
             do {
                 try await bridge.importNotebookWorkGroups(
                     classId: classId,

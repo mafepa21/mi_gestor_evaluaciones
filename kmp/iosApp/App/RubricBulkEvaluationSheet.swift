@@ -113,7 +113,7 @@ struct RubricBulkEvaluationSheet: View {
                                     .animation(.spring(response: 0.4, dampingFraction: 0.8), value: hasInjured)
                                 }
                                 .padding(EvaluationDesign.screenPadding)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
                             } else {
                                 ScrollView {
                                     VStack(alignment: .leading, spacing: EvaluationDesign.sectionSpacing) {
@@ -598,16 +598,23 @@ struct RubricBulkEvaluationSheet: View {
                     .zIndex(2)
 
                     if metrics.needsHorizontalScroll {
-                        rightColumnsHeader(
-                            rubric: rubric,
-                            hasStudents: !state.students.isEmpty,
-                            metrics: metrics,
-                            height: headerHeight
-                        )
-                        .frame(width: metrics.rightPaneContentWidth, alignment: .leading)
-                        .offset(x: -rightHeaderHorizontalOffset)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .clipped()
+                        // `Color.clear` limita el ancho propuesto al hueco disponible; el
+                        // overlay evita que la cabecera ancha expanda toda la hoja fuera
+                        // de los bordes de la ventana.
+                        Color.clear
+                            .frame(maxWidth: .infinity, minHeight: headerHeight, maxHeight: headerHeight)
+                            .overlay(alignment: .leading) {
+                                rightColumnsHeader(
+                                    rubric: rubric,
+                                    hasStudents: !state.students.isEmpty,
+                                    metrics: metrics,
+                                    height: headerHeight
+                                )
+                                .frame(width: metrics.rightPaneContentWidth, alignment: .leading)
+                                .offset(x: -rightHeaderHorizontalOffset)
+                            }
+                            .contentShape(Rectangle())
+                            .clipped()
                     } else {
                         rightColumnsHeader(
                             rubric: rubric,

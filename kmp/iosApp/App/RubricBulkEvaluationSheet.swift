@@ -16,10 +16,10 @@ struct RubricBulkEvaluationSheet: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.uiFeatureFlags) private var uiFeatureFlags
-    @State private var horizontalScrollOffset: CGFloat = 0
     @State private var levelHoverTask: Task<Void, Never>?
     @State private var focusedBulkStudentId: Int64?
     @State private var focusedBulkCriterionId: Int64?
+    @State private var pendingColumnApply: BulkColumnApplyRequest?
     @State private var localInjuryStatuses: [Int64: Bool] = [:]
     @State private var savingInjuryStudentIds: Set<Int64> = []
     @State private var activePopoverLevel: RubricLevel?
@@ -79,11 +79,24 @@ struct RubricBulkEvaluationSheet: View {
                                 )
 
                                 let hasInjured = !injuredStudents(for: state).isEmpty
+                                let injuredReserve: CGFloat = hasInjured ? (320 + EvaluationDesign.sectionSpacing) : 0
+                                let availableTableWidth = max(
+                                    0,
+                                    proxy.size.width
+                                        - (EvaluationDesign.screenPadding * 2)
+                                        - injuredReserve
+                                        - 32
+                                )
 
                                 if isWide {
                                     HStack(alignment: .top, spacing: EvaluationDesign.sectionSpacing) {
-                                        evaluationTable(state: state, rubric: rubric, cache: cache)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                        evaluationTable(
+                                            state: state,
+                                            rubric: rubric,
+                                            cache: cache,
+                                            availableWidth: availableTableWidth
+                                        )
+                                        .frame(maxWidth: .infinity, alignment: .leading)
 
                                         if hasInjured {
                                             injuredSidebar(state: state)
@@ -213,6 +226,44 @@ struct RubricBulkEvaluationSheet: View {
                         className: className(for: state),
                         currentScore: studentScore
                     )
+                }
+            }
+            .confirmationDialog(
+                pendingColumnApply.map { "Poner a todos: \($0.criterionTitle)" } ?? "",
+                isPresented: Binding(
+                    get: { pendingColumnApply != nil },
+                    set: { if !$0 { pendingColumnApply = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                if let request = pendingColumnApply, let state {
+                    let cache = currentCache()
+                    let totalCount = state.students.count
+                    let emptyCount = state.students.filter { student in
+                        cache?.selectedLevelId(studentId: student.id, criterionId: request.criterionId) == nil
+                    }.count
+
+                    if emptyCount == totalCount {
+                        Button("Aplicar a todos (\(totalCount))") {
+                            applyLevelToColumn(request, state: state, overwrite: true)
+                        }
+                    } else {
+                        if emptyCount > 0 {
+                            Button("Solo a los vacíos (\(emptyCount))") {
+                                applyLevelToColumn(request, state: state, overwrite: false)
+                            }
+                        }
+                        Button("Sobrescribir a todos (\(totalCount))", role: .destructive) {
+                            applyLevelToColumn(request, state: state, overwrite: true)
+                        }
+                    }
+                    Button("Cancelar", role: .cancel) {
+                        pendingColumnApply = nil
+                    }
+                }
+            } message: {
+                if let request = pendingColumnApply {
+                    Text("Se aplicará el nivel \(request.levelPosition) («\(request.levelName)») en esta columna.")
                 }
             }
         }
@@ -439,9 +490,16 @@ struct RubricBulkEvaluationSheet: View {
 
                 ForEach(rubric.criteria, id: \.criterion.id) { criterion in
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(criterion.criterion.description_)
-                            .font(.headline)
-                            .foregroundStyle(.primary)
+                        HStack(alignment: .center, spacing: 8) {
+                            Text(criterion.criterion.description_)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                            if !state.students.isEmpty && !criterion.levels.isEmpty {
+                                applyAllColumnMenu(for: criterion)
+                            }
+                        }
 
                         ForEach(state.students, id: \.id) { student in
                             BulkRubricCompactRow(
@@ -470,12 +528,17 @@ struct RubricBulkEvaluationSheet: View {
     private func evaluationTable(
         state: BulkRubricEvaluationUiState,
         rubric: RubricDetail,
-        cache: BulkRubricEvaluationCache
+        cache: BulkRubricEvaluationCache,
+        availableWidth: CGFloat
     ) -> some View {
-        let criterionWidth: CGFloat = 240
-        let scoreWidth: CGFloat = 88
-        let actionsWidth: CGFloat = 96
-        let studentWidth: CGFloat = 224
+        let maxLevels = rubric.criteria.map { $0.levels.count }.max() ?? 4
+        let metrics = BulkRubricTableMetrics.compute(
+            availableWidth: availableWidth,
+            criteriaCount: rubric.criteria.count,
+            maxLevelsPerCriterion: maxLevels
+        )
+        let headerHeight: CGFloat = dynamicTypeSize.isAccessibilitySize ? 96 : 72
+        let rowHeight: CGFloat = dynamicTypeSize.isAccessibilitySize ? 104 : 76
         let rowActions = bulkRowActions
         // Sugerencias de IA agrupadas por alumno una vez por pintado, no por fila.
         var suggestionsByStudent: [Int64: [Int64: RubricSelfAssessmentCriterionSuggestion]] = [:]
@@ -485,7 +548,7 @@ struct RubricBulkEvaluationSheet: View {
         let canPaste = state.copiedAssessment != nil
 
         return NotebookSurface(cornerRadius: RubricsStyle.cardRadius, fill: NotebookStyle.surface, padding: 16) {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 16) {
                     InstrumentEvaluationMetadataItem(
                         label: "\(state.students.count) alumnos",
@@ -505,118 +568,237 @@ struct RubricBulkEvaluationSheet: View {
                     }
                 }
 
-                ScrollView([.horizontal, .vertical], showsIndicators: true) {
-                    ZStack(alignment: .topLeading) {
-                        GeometryReader { proxy in
-                            Color.clear.preference(
-                                key: BulkScrollOffsetKey.self,
-                                value: proxy.frame(in: .named("GridScroll")).minX
-                            )
-                        }
-                        .frame(width: 0, height: 0)
+                // La columna de nombres vive fuera del ScrollView horizontal: es físicamente
+                // imposible que se oculte al desplazarse por rúbricas con muchos criterios.
+                HStack(alignment: .top, spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        studentColumnHeader(
+                            width: metrics.studentWidth,
+                            height: headerHeight,
+                            showsTrailingDivider: metrics.needsHorizontalScroll
+                        )
 
-                        LazyVStack(spacing: 12, pinnedViews: [.sectionHeaders]) {
-                            Section {
-                                ForEach(state.students, id: \.id) { student in
-                                    BulkRubricStudentRow(
-                                        studentId: student.id,
-                                        studentName: student.firstName + " " + student.lastName,
-                                        initials: initials(for: student),
-                                        rubric: rubric,
-                                        selectedLevels: cache.levels(for: student.id),
-                                        score: cache.score(for: student.id),
-                                        isInjured: isStudentInjured(student, cache: cache),
-                                        pendingCount: cache.pendingCriteriaCount(for: student.id),
-                                        aiSuggestions: suggestionsByStudent[student.id] ?? [:],
-                                        focusedCriterionId: focusedBulkStudentId == student.id ? focusedBulkCriterionId : nil,
-                                        canPaste: canPaste,
-                                        isSavingInjury: savingInjuryStudentIds.contains(student.id),
-                                        studentWidth: studentWidth,
-                                        criterionWidth: criterionWidth,
-                                        scoreWidth: scoreWidth,
-                                        actionsWidth: actionsWidth,
-                                        horizontalOffset: horizontalScrollOffset,
-                                        actions: rowActions
-                                    )
-                                    .equatable()
-                                }
-                            } header: {
-                                headerRow(
+                        ForEach(state.students, id: \.id) { student in
+                            BulkRubricStudentNameRow(
+                                studentId: student.id,
+                                studentName: student.firstName + " " + student.lastName,
+                                initials: initials(for: student),
+                                isInjured: isStudentInjured(student, cache: cache),
+                                pendingCount: cache.pendingCriteriaCount(for: student.id),
+                                width: metrics.studentWidth,
+                                height: rowHeight,
+                                showsTrailingDivider: metrics.needsHorizontalScroll
+                            )
+                            .equatable()
+                        }
+                    }
+                    .frame(width: metrics.studentWidth, alignment: .leading)
+                    .zIndex(2)
+
+                    Group {
+                        if metrics.needsHorizontalScroll {
+                            ScrollView(.horizontal, showsIndicators: true) {
+                                rightColumnsStack(
+                                    state: state,
                                     rubric: rubric,
-                                    studentWidth: studentWidth,
-                                    criterionWidth: criterionWidth,
-                                    scoreWidth: scoreWidth,
-                                    actionsWidth: actionsWidth,
-                                    horizontalOffset: horizontalScrollOffset
+                                    cache: cache,
+                                    suggestionsByStudent: suggestionsByStudent,
+                                    canPaste: canPaste,
+                                    metrics: metrics,
+                                    headerHeight: headerHeight,
+                                    rowHeight: rowHeight,
+                                    rowActions: rowActions
                                 )
                             }
+                        } else {
+                            rightColumnsStack(
+                                state: state,
+                                rubric: rubric,
+                                cache: cache,
+                                suggestionsByStudent: suggestionsByStudent,
+                                canPaste: canPaste,
+                                metrics: metrics,
+                                headerHeight: headerHeight,
+                                rowHeight: rowHeight,
+                                rowActions: rowActions
+                            )
                         }
-                        .padding(.horizontal, 4)
-                        .frame(minWidth: studentWidth + CGFloat(max(rubric.criteria.count, 1)) * criterionWidth + scoreWidth + actionsWidth + 24)
                     }
-                }
-                .coordinateSpace(name: "GridScroll")
-                .onPreferenceChange(BulkScrollOffsetKey.self) { minX in
-                    let newOffset = max(0, -minX)
-                    if abs(self.horizontalScrollOffset - newOffset) > 0.5 {
-                        self.horizontalScrollOffset = newOffset
-                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
     }
 
-    private func headerRow(
+    private func rightColumnsStack(
+        state: BulkRubricEvaluationUiState,
         rubric: RubricDetail,
-        studentWidth: CGFloat,
-        criterionWidth: CGFloat,
-        scoreWidth: CGFloat,
-        actionsWidth: CGFloat,
-        horizontalOffset: CGFloat
+        cache: BulkRubricEvaluationCache,
+        suggestionsByStudent: [Int64: [Int64: RubricSelfAssessmentCriterionSuggestion]],
+        canPaste: Bool,
+        metrics: BulkRubricTableMetrics,
+        headerHeight: CGFloat,
+        rowHeight: CGFloat,
+        rowActions: BulkRubricRowActions
     ) -> some View {
-        return HStack(spacing: 0) {
-            Text("Estudiante")
-                .scaledSystemFont(size: 11, weight: .black, design: .rounded)
-                .foregroundStyle(.secondary)
-                .padding(.leading, 16)
-                .padding(.trailing, 16)
-                .padding(.vertical, 8)
-                .frame(width: studentWidth, alignment: .leading)
-                .background(appCardBackground(for: colorScheme).opacity(0.98))
-                .overlay(alignment: .trailing) {
+        LazyVStack(alignment: .leading, spacing: 8) {
+            rightColumnsHeader(
+                rubric: rubric,
+                hasStudents: !state.students.isEmpty,
+                metrics: metrics,
+                height: headerHeight
+            )
+
+            ForEach(state.students, id: \.id) { student in
+                BulkRubricStudentValuesRow(
+                    studentId: student.id,
+                    rubric: rubric,
+                    selectedLevels: cache.levels(for: student.id),
+                    score: cache.score(for: student.id),
+                    isInjured: isStudentInjured(student, cache: cache),
+                    aiSuggestions: suggestionsByStudent[student.id] ?? [:],
+                    focusedCriterionId: focusedBulkStudentId == student.id ? focusedBulkCriterionId : nil,
+                    canPaste: canPaste,
+                    isSavingInjury: savingInjuryStudentIds.contains(student.id),
+                    metrics: metrics,
+                    height: rowHeight,
+                    actions: rowActions
+                )
+                .equatable()
+            }
+        }
+        .frame(
+            minWidth: metrics.needsHorizontalScroll ? metrics.rightPaneContentWidth : nil,
+            maxWidth: metrics.needsHorizontalScroll ? nil : .infinity,
+            alignment: .leading
+        )
+    }
+
+    private func studentColumnHeader(
+        width: CGFloat,
+        height: CGFloat,
+        showsTrailingDivider: Bool
+    ) -> some View {
+        Text("Estudiante")
+            .scaledSystemFont(size: 11, weight: .black, design: .rounded)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 12)
+            .frame(width: width, height: height, alignment: .leading)
+            .background(appCardBackground(for: colorScheme).opacity(0.96))
+            .overlay(alignment: .trailing) {
+                if showsTrailingDivider {
                     Rectangle()
-                        .fill(EvaluationDesign.border.opacity(horizontalOffset > 0 ? 0.8 : 0))
+                        .fill(EvaluationDesign.border.opacity(0.85))
                         .frame(width: 1)
                 }
-                .offset(x: horizontalOffset > 0 ? horizontalOffset : 0)
-                .zIndex(10)
+            }
+    }
 
-            HStack(spacing: 16) {
-                ForEach(rubric.criteria, id: \.criterion.id) { criterion in
+    private func rightColumnsHeader(
+        rubric: RubricDetail,
+        hasStudents: Bool,
+        metrics: BulkRubricTableMetrics,
+        height: CGFloat
+    ) -> some View {
+        HStack(alignment: .center, spacing: metrics.columnSpacing) {
+            ForEach(rubric.criteria, id: \.criterion.id) { criterion in
+                VStack(alignment: .leading, spacing: 4) {
                     Text(criterion.criterion.description_)
                         .scaledSystemFont(size: 11, weight: .bold, design: .rounded)
                         .foregroundStyle(.primary)
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
-                        .frame(width: criterionWidth, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
                         .help(criterion.criterion.description_)
+
+                    if hasStudents && !criterion.levels.isEmpty {
+                        applyAllColumnMenu(for: criterion)
+                    }
                 }
-
-                Text("Nota")
-                    .scaledSystemFont(size: 11, weight: .black, design: .rounded)
-                    .foregroundStyle(.secondary)
-                    .frame(width: scoreWidth, alignment: .center)
-
-                Text("Acciones")
-                    .scaledSystemFont(size: 11, weight: .black, design: .rounded)
-                    .foregroundStyle(.secondary)
-                    .frame(width: actionsWidth, alignment: .center)
+                .frame(width: metrics.criterionWidth, alignment: .leading)
             }
-            .padding(.trailing, 16)
-            .padding(.vertical, 8)
+
+            Text("Nota")
+                .scaledSystemFont(size: 11, weight: .black, design: .rounded)
+                .foregroundStyle(.secondary)
+                .frame(width: metrics.scoreWidth, alignment: .center)
+
+            Text("Acciones")
+                .scaledSystemFont(size: 11, weight: .black, design: .rounded)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .frame(width: metrics.actionsWidth, alignment: .center)
         }
-        .background(appCardBackground(for: colorScheme).opacity(0.95))
+        .padding(.leading, metrics.leadingRightPadding)
+        .padding(.trailing, metrics.trailingPadding)
+        .frame(height: height, alignment: .center)
+        .frame(maxWidth: metrics.needsHorizontalScroll ? nil : .infinity, alignment: .leading)
+        .background(appCardBackground(for: colorScheme).opacity(0.96))
+    }
+
+    private func applyAllColumnMenu(for criterion: RubricCriterionWithLevels) -> some View {
+        Menu {
+            ForEach(Array(criterion.levels.enumerated()), id: \.element.id) { index, level in
+                Button {
+                    pendingColumnApply = BulkColumnApplyRequest(
+                        criterionId: criterion.criterion.id,
+                        criterionTitle: criterion.criterion.description_,
+                        levelId: level.id,
+                        levelPosition: index + 1,
+                        levelName: level.name
+                    )
+                } label: {
+                    Text("\(index + 1) · \(level.name)")
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.down.to.line.compact")
+                    .font(.caption2.weight(.bold))
+                Text("Para todos…")
+                    .font(.caption2.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(EvaluationDesign.accent)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(EvaluationDesign.accent.opacity(0.10))
+            )
+            .contentShape(Capsule(style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("Aplicar la misma valoración a todo el grupo en este criterio")
+        .accessibilityLabel("Poner a todos: \(criterion.criterion.description_)")
+    }
+
+    @MainActor
+    private func applyLevelToColumn(
+        _ request: BulkColumnApplyRequest,
+        state: BulkRubricEvaluationUiState,
+        overwrite: Bool
+    ) {
+        let cache = currentCache()
+        var appliedCount = 0
+        for student in state.students {
+            let existing = cache?.selectedLevelId(studentId: student.id, criterionId: request.criterionId)
+            if overwrite || existing == nil {
+                let cellKey = BulkRubricCellKey(studentId: student.id, criterionId: request.criterionId)
+                aiSuggestionsByCell.removeValue(forKey: cellKey)
+                bridge.bulkSelectLevel(
+                    studentId: student.id,
+                    criterionId: request.criterionId,
+                    levelId: request.levelId
+                )
+                appliedCount += 1
+            }
+        }
+        pendingColumnApply = nil
+        if appliedCount > 0 {
+            AppleInteractionFeedback.play(.success)
+        }
     }
 
     /// Acciones de las celdas. Reciben ids y leen el estado al ejecutarse, así que
@@ -1109,13 +1291,6 @@ struct RubricBulkEvaluationSheet: View {
         previousLevelsBeforeAutofill = nil
         aiLastSummaryMessage = "Se han revertido las sugerencias aplicadas."
     }
-    
-    private struct BulkScrollOffsetKey: PreferenceKey {
-        static var defaultValue: CGFloat = 0
-        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-            value = nextValue()
-        }
-    }
 }
 
 /// Acciones de una celda de criterio. Fuera de la comparación de las filas.
@@ -1160,27 +1335,114 @@ private func bulkRubricStatusDotColor(isInjured: Bool, pendingCount: Int) -> Col
     }
 }
 
-/// Fila de un alumno en la tabla ancha. Solo se redibuja si cambia algo de lo que
-/// pinta (todo está en `==`); las acciones quedan fuera de la comparación.
-private struct BulkRubricStudentRow: View, Equatable {
-    let studentId: Int64
-    let studentName: String
-    let initials: String
-    let rubric: RubricDetail
-    let selectedLevels: [Int64: Int64]
-    let score: Double?
-    let isInjured: Bool
-    let pendingCount: Int
-    let aiSuggestions: [Int64: RubricSelfAssessmentCriterionSuggestion]
-    let focusedCriterionId: Int64?
-    let canPaste: Bool
-    let isSavingInjury: Bool
+/// Petición para aplicar un mismo nivel a todo el alumnado en un criterio.
+private struct BulkColumnApplyRequest: Identifiable {
+    let id = UUID()
+    let criterionId: Int64
+    let criterionTitle: String
+    let levelId: Int64
+    let levelPosition: Int
+    let levelName: String
+}
+
+/// Métricas adaptativas de la tabla ancha: intenta ajustar todas las columnas al ancho
+/// disponible sin scroll horizontal; solo activa scroll cuando los botones bajarían del
+/// ancho mínimo táctil.
+private struct BulkRubricTableMetrics: Equatable {
     let studentWidth: CGFloat
     let criterionWidth: CGFloat
     let scoreWidth: CGFloat
     let actionsWidth: CGFloat
-    let horizontalOffset: CGFloat
-    let actions: BulkRubricRowActions
+    let columnSpacing: CGFloat
+    let leadingRightPadding: CGFloat
+    let trailingPadding: CGFloat
+    let needsHorizontalScroll: Bool
+    let rightPaneContentWidth: CGFloat
+
+    static func compute(
+        availableWidth: CGFloat,
+        criteriaCount: Int,
+        maxLevelsPerCriterion: Int
+    ) -> BulkRubricTableMetrics {
+        let count = max(criteriaCount, 1)
+        let levels = max(maxLevelsPerCriterion, 1)
+        let columnSpacing: CGFloat = 8
+        let leadingRightPadding: CGFloat = 8
+        let trailingPadding: CGFloat = 12
+        let scoreWidth: CGFloat = 60
+        let actionsWidth: CGFloat = 52
+
+        let minButtonWidth: CGFloat = levels <= 3 ? 36 : (levels == 4 ? 30 : 28)
+        let buttonSpacing: CGFloat = 4
+        let cellHorizontalPadding: CGFloat = 12
+        let minCriterionWidth: CGFloat = CGFloat(levels) * minButtonWidth
+            + CGFloat(max(levels - 1, 0)) * buttonSpacing
+            + cellHorizontalPadding
+        let maxCriterionWidth: CGFloat = 240
+
+        let rightFixedExtras = leadingRightPadding
+            + CGFloat(count + 1) * columnSpacing
+            + scoreWidth
+            + actionsWidth
+            + trailingPadding
+
+        let idealStudentWidth: CGFloat = 196
+        let compactStudentWidth: CGFloat = 164
+
+        let widthAtIdeal = (availableWidth - idealStudentWidth - rightFixedExtras) / CGFloat(count)
+        let studentWidth: CGFloat
+        let criterionWidth: CGFloat
+        let needsHorizontalScroll: Bool
+
+        if widthAtIdeal >= minCriterionWidth {
+            studentWidth = idealStudentWidth
+            criterionWidth = min(maxCriterionWidth, floor(widthAtIdeal))
+            needsHorizontalScroll = false
+        } else {
+            let widthAtCompact = (availableWidth - compactStudentWidth - rightFixedExtras) / CGFloat(count)
+            if widthAtCompact >= minCriterionWidth {
+                studentWidth = compactStudentWidth
+                criterionWidth = min(maxCriterionWidth, floor(widthAtCompact))
+                needsHorizontalScroll = false
+            } else {
+                studentWidth = compactStudentWidth
+                criterionWidth = minCriterionWidth
+                needsHorizontalScroll = true
+            }
+        }
+
+        let rightPaneContentWidth = leadingRightPadding
+            + CGFloat(count) * criterionWidth
+            + CGFloat(count + 1) * columnSpacing
+            + scoreWidth
+            + actionsWidth
+            + trailingPadding
+
+        return BulkRubricTableMetrics(
+            studentWidth: studentWidth,
+            criterionWidth: criterionWidth,
+            scoreWidth: scoreWidth,
+            actionsWidth: actionsWidth,
+            columnSpacing: columnSpacing,
+            leadingRightPadding: leadingRightPadding,
+            trailingPadding: trailingPadding,
+            needsHorizontalScroll: needsHorizontalScroll,
+            rightPaneContentWidth: rightPaneContentWidth
+        )
+    }
+}
+
+/// Celda fija izquierda con el nombre del alumno. Vive fuera del scroll horizontal
+/// y mantiene la misma altura que `BulkRubricStudentValuesRow`.
+private struct BulkRubricStudentNameRow: View, Equatable {
+    let studentId: Int64
+    let studentName: String
+    let initials: String
+    let isInjured: Bool
+    let pendingCount: Int
+    let width: CGFloat
+    let height: CGFloat
+    let showsTrailingDivider: Bool
 
     @Environment(\.colorScheme) private var colorScheme
 
@@ -1188,129 +1450,175 @@ private struct BulkRubricStudentRow: View, Equatable {
         lhs.studentId == rhs.studentId
             && lhs.studentName == rhs.studentName
             && lhs.initials == rhs.initials
+            && lhs.isInjured == rhs.isInjured
+            && lhs.pendingCount == rhs.pendingCount
+            && lhs.width == rhs.width
+            && lhs.height == rhs.height
+            && lhs.showsTrailingDivider == rhs.showsTrailingDivider
+    }
+
+    var body: some View {
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: EvaluationDesign.innerRadius,
+            bottomLeadingRadius: EvaluationDesign.innerRadius,
+            bottomTrailingRadius: 0,
+            topTrailingRadius: 0,
+            style: .continuous
+        )
+
+        HStack(spacing: 10) {
+            ZStack(alignment: .bottomTrailing) {
+                EvaluationAvatar(initials: initials)
+
+                Circle()
+                    .fill(bulkRubricStatusDotColor(isInjured: isInjured, pendingCount: pendingCount))
+                    .frame(width: 10, height: 10)
+                    .overlay(Circle().stroke(appCardBackground(for: colorScheme), lineWidth: 1.5))
+            }
+
+            Text(studentName)
+                .scaledSystemFont(size: 13, weight: .bold, design: .rounded)
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 12)
+        .frame(width: width, height: height, alignment: .leading)
+        .background(shape.fill(appCardBackground(for: colorScheme)))
+        .overlay(
+            shape.stroke(
+                isInjured ? EvaluationDesign.danger.opacity(0.14) : EvaluationDesign.border,
+                lineWidth: 1
+            )
+        )
+        .overlay(alignment: .trailing) {
+            if showsTrailingDivider {
+                Rectangle()
+                    .fill(EvaluationDesign.border.opacity(0.9))
+                    .frame(width: 1)
+            }
+        }
+        .shadow(
+            color: showsTrailingDivider ? EvaluationDesign.shadow.opacity(0.08) : .clear,
+            radius: showsTrailingDivider ? 4 : 0,
+            x: showsTrailingDivider ? 2 : 0,
+            y: 0
+        )
+    }
+}
+
+/// Parte derecha de la fila de un alumno (criterios, nota y acciones). Solo se redibuja
+/// si cambia algo de lo que pinta (todo está en `==`); las acciones quedan fuera.
+private struct BulkRubricStudentValuesRow: View, Equatable {
+    let studentId: Int64
+    let rubric: RubricDetail
+    let selectedLevels: [Int64: Int64]
+    let score: Double?
+    let isInjured: Bool
+    let aiSuggestions: [Int64: RubricSelfAssessmentCriterionSuggestion]
+    let focusedCriterionId: Int64?
+    let canPaste: Bool
+    let isSavingInjury: Bool
+    let metrics: BulkRubricTableMetrics
+    let height: CGFloat
+    let actions: BulkRubricRowActions
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.studentId == rhs.studentId
             && bulkSameRubric(lhs.rubric, rhs.rubric)
             && lhs.selectedLevels == rhs.selectedLevels
             && lhs.score == rhs.score
             && lhs.isInjured == rhs.isInjured
-            && lhs.pendingCount == rhs.pendingCount
             && lhs.aiSuggestions == rhs.aiSuggestions
             && lhs.focusedCriterionId == rhs.focusedCriterionId
             && lhs.canPaste == rhs.canPaste
             && lhs.isSavingInjury == rhs.isSavingInjury
-            && lhs.studentWidth == rhs.studentWidth
-            && lhs.criterionWidth == rhs.criterionWidth
-            && lhs.scoreWidth == rhs.scoreWidth
-            && lhs.actionsWidth == rhs.actionsWidth
-            && lhs.horizontalOffset == rhs.horizontalOffset
+            && lhs.metrics == rhs.metrics
+            && lhs.height == rhs.height
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            HStack(spacing: 12) {
-                ZStack(alignment: .bottomTrailing) {
-                    EvaluationAvatar(initials: initials)
+        let shape = UnevenRoundedRectangle(
+            topLeadingRadius: 0,
+            bottomLeadingRadius: 0,
+            bottomTrailingRadius: EvaluationDesign.innerRadius,
+            topTrailingRadius: EvaluationDesign.innerRadius,
+            style: .continuous
+        )
 
-                    Circle()
-                        .fill(bulkRubricStatusDotColor(isInjured: isInjured, pendingCount: pendingCount))
-                        .frame(width: 10, height: 10)
-                        .overlay(Circle().stroke(appCardBackground(for: colorScheme), lineWidth: 1.5))
+        HStack(spacing: metrics.columnSpacing) {
+            ForEach(rubric.criteria, id: \.criterion.id) { criterion in
+                BulkRubricCriterionCell(
+                    studentId: studentId,
+                    criterion: criterion,
+                    width: metrics.criterionWidth,
+                    selectedLevelId: selectedLevels[criterion.criterion.id],
+                    aiSuggestion: aiSuggestions[criterion.criterion.id],
+                    isFocused: focusedCriterionId == criterion.criterion.id,
+                    actions: actions.cell
+                )
+            }
+
+            BulkRubricScorePill(score: score, width: metrics.scoreWidth)
+
+            Menu {
+                Button {
+                    actions.openFamilyReport(studentId)
+                } label: {
+                    Label("Informe familiar PDF…", systemImage: "doc.text.badge.plus")
                 }
 
-                Text(studentName)
-                    .scaledSystemFont(size: 14, weight: .bold, design: .rounded)
-                    .foregroundStyle(.primary)
-                    // La columna de nombre tiene ancho fijo: con letra grande
-                    // el apellido pasa a la segunda línea en vez de cortarse.
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.leading, 16)
-            .padding(.trailing, 16)
-            .padding(.vertical, 16)
-            .frame(width: studentWidth, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: EvaluationDesign.innerRadius, style: .continuous)
-                    .fill(appCardBackground(for: colorScheme))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: EvaluationDesign.innerRadius, style: .continuous)
-                    .stroke(isInjured ? EvaluationDesign.danger.opacity(0.08) : EvaluationDesign.border, lineWidth: 1)
-            )
-            .overlay(alignment: .trailing) {
-                Rectangle()
-                    .fill(EvaluationDesign.border.opacity(horizontalOffset > 0 ? 0.6 : 0))
-                    .frame(width: 1)
-            }
-            .offset(x: horizontalOffset > 0 ? horizontalOffset : 0)
-            .zIndex(10)
+                Divider()
 
-            HStack(spacing: 16) {
-                ForEach(rubric.criteria, id: \.criterion.id) { criterion in
-                    BulkRubricCriterionCell(
-                        studentId: studentId,
-                        criterion: criterion,
-                        width: criterionWidth,
-                        selectedLevelId: selectedLevels[criterion.criterion.id],
-                        aiSuggestion: aiSuggestions[criterion.criterion.id],
-                        isFocused: focusedCriterionId == criterion.criterion.id,
-                        actions: actions.cell
+                Button {
+                    actions.toggleInjury(studentId)
+                } label: {
+                    Label(
+                        isInjured ? "Quitar lesión" : "Marcar lesión",
+                        systemImage: isInjured ? "heart.slash" : "bandage"
                     )
                 }
+                .disabled(isSavingInjury)
 
-                BulkRubricScorePill(score: score, width: scoreWidth)
-
-                Menu {
-                    Button {
-                        actions.openFamilyReport(studentId)
-                    } label: {
-                        Label("Informe familiar PDF…", systemImage: "doc.text.badge.plus")
-                    }
-
-                    Divider()
-
-                    Button {
-                        actions.toggleInjury(studentId)
-                    } label: {
-                        Label(
-                            isInjured ? "Quitar lesión" : "Marcar lesión",
-                            systemImage: isInjured ? "heart.slash" : "bandage"
-                        )
-                    }
-                    .disabled(isSavingInjury)
-
-                    Button {
-                        actions.copyAssessment(studentId)
-                    } label: {
-                        Label("Copiar evaluación", systemImage: "doc.on.doc")
-                    }
-
-                    Button {
-                        actions.pasteAssessment(studentId)
-                    } label: {
-                        Label("Pegar evaluación", systemImage: "doc.on.clipboard")
-                    }
-                    .disabled(!canPaste)
+                Button {
+                    actions.copyAssessment(studentId)
                 } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .scaledSystemFont(size: 18, weight: .medium)
-                        .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // marco fijo: crece hasta donde cabe
-                        .foregroundStyle(.secondary)
-                        .frame(width: 34, height: 34)
+                    Label("Copiar evaluación", systemImage: "doc.on.doc")
                 }
-                .buttonStyle(.plain)
-                .frame(width: actionsWidth, alignment: .center)
+
+                Button {
+                    actions.pasteAssessment(studentId)
+                } label: {
+                    Label("Pegar evaluación", systemImage: "doc.on.clipboard")
+                }
+                .disabled(!canPaste)
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .scaledSystemFont(size: 18, weight: .medium)
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge) // marco fijo: crece hasta donde cabe
+                    .foregroundStyle(.secondary)
+                    .frame(width: 34, height: 34)
             }
-            .padding(.trailing, 16)
-            .padding(.vertical, 16)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Acciones de la fila")
+            .frame(width: metrics.actionsWidth, alignment: .center)
         }
+        .padding(.leading, metrics.leadingRightPadding)
+        .padding(.trailing, metrics.trailingPadding)
+        .frame(height: height, alignment: .center)
+        .frame(maxWidth: metrics.needsHorizontalScroll ? nil : .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: EvaluationDesign.innerRadius, style: .continuous)
+            shape
                 .fill(appCardBackground(for: colorScheme))
                 .overlay(
-                    RoundedRectangle(cornerRadius: EvaluationDesign.innerRadius, style: .continuous)
-                        .stroke(isInjured ? EvaluationDesign.danger.opacity(0.08) : EvaluationDesign.border, lineWidth: 1)
+                    shape.stroke(
+                        isInjured ? EvaluationDesign.danger.opacity(0.14) : EvaluationDesign.border,
+                        lineWidth: 1
+                    )
                 )
-                .shadow(color: EvaluationDesign.shadow.opacity(0.06), radius: 8, x: 0, y: 4)
         )
     }
 }
@@ -1404,8 +1712,8 @@ private struct BulkRubricCriterionCell: View {
         let selectedLevel = criterion.levels.first { $0.id == selectedLevelId }
         let isAISuggestedSelection = aiSuggestion != nil && aiSuggestion?.suggestedLevelId == selectedLevelId
 
-        VStack(spacing: 8) {
-            HStack(spacing: 6) {
+        VStack(spacing: 4) {
+            HStack(spacing: 4) {
                 ForEach(Array(criterion.levels.enumerated()), id: \.element.id) { index, level in
                     let isSelected = selectedLevelId == level.id
                     let tint = bulkRubricLevelColor(for: level, in: criterion)
@@ -1413,14 +1721,16 @@ private struct BulkRubricCriterionCell: View {
                     Button {
                         actions.selectLevel(studentId, criterionId, level.id)
                     } label: {
-                        HStack(spacing: 3) {
+                        HStack(spacing: 2) {
                             if isSelected {
                                 Image(systemName: "checkmark")
-                                    .scaledSystemFont(size: 11, weight: .black)
+                                    .scaledSystemFont(size: 9, weight: .black)
                             }
                             Text("\(index + 1)")
-                                .font(.body.weight(.semibold))
+                                .font(.subheadline.weight(.bold))
                                 .monospacedDigit()
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
                         .foregroundStyle(isSelected ? contrastingTextColor(for: tint) : .primary)
                         .frame(maxWidth: .infinity, minHeight: 36)
@@ -1451,23 +1761,26 @@ private struct BulkRubricCriterionCell: View {
                 }
             }
 
-            if let selectedLevel {
-                HStack(spacing: 4) {
-                    if isAISuggestedSelection {
-                        Image(systemName: "sparkles")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(EvaluationDesign.accent)
-                            .accessibilityHidden(true)
-                    }
-                    Text(selectedLevel.name)
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(bulkRubricLevelColor(for: selectedLevel, in: criterion))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
+            // Reserva altura constante de una línea para evitar saltos entre filas
+            // y mantener la alineación exacta con la columna fija de alumnado.
+            HStack(spacing: 4) {
+                if isAISuggestedSelection {
+                    Image(systemName: "sparkles")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(EvaluationDesign.accent)
+                        .accessibilityHidden(true)
                 }
+                Text(selectedLevel?.name ?? " ")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(bulkRubricLevelColor(for: selectedLevel, in: criterion))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
+            .opacity(selectedLevel == nil ? 0 : 1)
+            .accessibilityHidden(selectedLevel == nil)
         }
-        .padding(8)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 6)
         .frame(width: width)
         .contentShape(RoundedRectangle(cornerRadius: RubricsStyle.rowRadius, style: .continuous))
         .onTapGesture {

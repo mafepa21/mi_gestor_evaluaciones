@@ -20,6 +20,7 @@ struct RubricBulkEvaluationSheet: View {
     @State private var focusedBulkStudentId: Int64?
     @State private var focusedBulkCriterionId: Int64?
     @State private var pendingColumnApply: BulkColumnApplyRequest?
+    @State private var rightHeaderHorizontalOffset: CGFloat = 0
     @State private var localInjuryStatuses: [Int64: Bool] = [:]
     @State private var savingInjuryStudentIds: Set<Int64> = []
     @State private var activePopoverLevel: RubricLevel?
@@ -69,26 +70,28 @@ struct RubricBulkEvaluationSheet: View {
                         let className = className(for: state)
                         let cache = snapshotMemo.cache(for: state, rubric: rubric, bridge: bridge)
 
-                        ScrollView {
-                            VStack(alignment: .leading, spacing: EvaluationDesign.sectionSpacing) {
-                                headerSection(
-                                    className: className,
-                                    rubric: rubric,
-                                    state: state,
-                                    cache: cache
-                                )
+                        let hasInjured = !injuredStudents(for: state).isEmpty
+                        let injuredReserve: CGFloat = hasInjured ? (320 + EvaluationDesign.sectionSpacing) : 0
+                        let availableTableWidth = max(
+                            0,
+                            proxy.size.width
+                                - (EvaluationDesign.screenPadding * 2)
+                                - injuredReserve
+                                - 32
+                        )
 
-                                let hasInjured = !injuredStudents(for: state).isEmpty
-                                let injuredReserve: CGFloat = hasInjured ? (320 + EvaluationDesign.sectionSpacing) : 0
-                                let availableTableWidth = max(
-                                    0,
-                                    proxy.size.width
-                                        - (EvaluationDesign.screenPadding * 2)
-                                        - injuredReserve
-                                        - 32
-                                )
+                        Group {
+                            if isWide {
+                                // En modo ancho la cabecera y la fila de criterios quedan fijas arriba
+                                // y solo hace scroll vertical el listado de alumnado.
+                                VStack(alignment: .leading, spacing: EvaluationDesign.sectionSpacing) {
+                                    headerSection(
+                                        className: className,
+                                        rubric: rubric,
+                                        state: state,
+                                        cache: cache
+                                    )
 
-                                if isWide {
                                     HStack(alignment: .top, spacing: EvaluationDesign.sectionSpacing) {
                                         evaluationTable(
                                             state: state,
@@ -96,25 +99,41 @@ struct RubricBulkEvaluationSheet: View {
                                             cache: cache,
                                             availableWidth: availableTableWidth
                                         )
-                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
                                         if hasInjured {
-                                            injuredSidebar(state: state)
-                                                .frame(width: 320)
-                                                .transition(.move(edge: .trailing).combined(with: .opacity))
+                                            ScrollView(.vertical, showsIndicators: true) {
+                                                injuredSidebar(state: state)
+                                            }
+                                            .frame(width: 320)
+                                            .transition(.move(edge: .trailing).combined(with: .opacity))
                                         }
                                     }
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                                     .animation(.spring(response: 0.4, dampingFraction: 0.8), value: hasInjured)
-                                } else {
-                                    VStack(spacing: EvaluationDesign.sectionSpacing) {
-                                        compactEvaluationByCriterion(state: state, rubric: rubric, cache: cache)
-                                        if hasInjured {
-                                            injuredSidebar(state: state)
+                                }
+                                .padding(EvaluationDesign.screenPadding)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            } else {
+                                ScrollView {
+                                    VStack(alignment: .leading, spacing: EvaluationDesign.sectionSpacing) {
+                                        headerSection(
+                                            className: className,
+                                            rubric: rubric,
+                                            state: state,
+                                            cache: cache
+                                        )
+
+                                        VStack(spacing: EvaluationDesign.sectionSpacing) {
+                                            compactEvaluationByCriterion(state: state, rubric: rubric, cache: cache)
+                                            if hasInjured {
+                                                injuredSidebar(state: state)
+                                            }
                                         }
                                     }
+                                    .padding(EvaluationDesign.screenPadding)
                                 }
                             }
-                            .padding(EvaluationDesign.screenPadding)
                         }
                         .appOnChange(of: state.isSaveSuccessful) { saved in
                             guard saved else { return }
@@ -482,25 +501,14 @@ struct RubricBulkEvaluationSheet: View {
     ) -> some View {
         let cellActions = bulkCellActions
         return NotebookSurface(cornerRadius: RubricsStyle.cardRadius, fill: NotebookStyle.surface, padding: 16) {
-            VStack(alignment: .leading, spacing: 24) {
+            LazyVStack(alignment: .leading, spacing: 16, pinnedViews: [.sectionHeaders]) {
                 HStack(spacing: 16) {
                     InstrumentEvaluationMetadataItem(label: "\(state.students.count) alumnos", systemImage: "person.3.fill")
                     InstrumentEvaluationMetadataItem(label: "\(rubric.criteria.count) criterios", systemImage: "checklist")
                 }
 
                 ForEach(rubric.criteria, id: \.criterion.id) { criterion in
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack(alignment: .center, spacing: 8) {
-                            Text(criterion.criterion.description_)
-                                .font(.headline)
-                                .foregroundStyle(.primary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-
-                            if !state.students.isEmpty && !criterion.levels.isEmpty {
-                                applyAllColumnMenu(for: criterion)
-                            }
-                        }
-
+                    Section {
                         ForEach(state.students, id: \.id) { student in
                             BulkRubricCompactRow(
                                 studentId: student.id,
@@ -518,8 +526,20 @@ struct RubricBulkEvaluationSheet: View {
                             )
                             .equatable()
                         }
+                    } header: {
+                        HStack(alignment: .center, spacing: 8) {
+                            Text(criterion.criterion.description_)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                            if !state.students.isEmpty && !criterion.levels.isEmpty {
+                                applyAllColumnMenu(for: criterion)
+                            }
+                        }
+                        .padding(.vertical, 8)
+                        .background(NotebookStyle.surface.opacity(0.96))
                     }
-                    .padding(.top, 8)
                 }
             }
         }
@@ -548,7 +568,7 @@ struct RubricBulkEvaluationSheet: View {
         let canPaste = state.copiedAssessment != nil
 
         return NotebookSurface(cornerRadius: RubricsStyle.cardRadius, fill: NotebookStyle.surface, padding: 16) {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 16) {
                     InstrumentEvaluationMetadataItem(
                         label: "\(state.students.count) alumnos",
@@ -568,87 +588,134 @@ struct RubricBulkEvaluationSheet: View {
                     }
                 }
 
-                // La columna de nombres vive fuera del ScrollView horizontal: es físicamente
-                // imposible que se oculte al desplazarse por rúbricas con muchos criterios.
+                // Cabecera SIEMPRE fija arriba (fuera del ScrollView vertical).
                 HStack(alignment: .top, spacing: 0) {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        studentColumnHeader(
-                            width: metrics.studentWidth,
-                            height: headerHeight,
-                            showsTrailingDivider: metrics.needsHorizontalScroll
-                        )
-
-                        ForEach(state.students, id: \.id) { student in
-                            BulkRubricStudentNameRow(
-                                studentId: student.id,
-                                studentName: student.firstName + " " + student.lastName,
-                                initials: initials(for: student),
-                                isInjured: isStudentInjured(student, cache: cache),
-                                pendingCount: cache.pendingCriteriaCount(for: student.id),
-                                width: metrics.studentWidth,
-                                height: rowHeight,
-                                showsTrailingDivider: metrics.needsHorizontalScroll
-                            )
-                            .equatable()
-                        }
-                    }
-                    .frame(width: metrics.studentWidth, alignment: .leading)
+                    studentColumnHeader(
+                        width: metrics.studentWidth,
+                        height: headerHeight,
+                        showsTrailingDivider: metrics.needsHorizontalScroll
+                    )
                     .zIndex(2)
 
-                    Group {
-                        if metrics.needsHorizontalScroll {
-                            ScrollView(.horizontal, showsIndicators: true) {
-                                rightColumnsStack(
+                    if metrics.needsHorizontalScroll {
+                        rightColumnsHeader(
+                            rubric: rubric,
+                            hasStudents: !state.students.isEmpty,
+                            metrics: metrics,
+                            height: headerHeight
+                        )
+                        .frame(width: metrics.rightPaneContentWidth, alignment: .leading)
+                        .offset(x: -rightHeaderHorizontalOffset)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .clipped()
+                    } else {
+                        rightColumnsHeader(
+                            rubric: rubric,
+                            hasStudents: !state.students.isEmpty,
+                            metrics: metrics,
+                            height: headerHeight
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    Rectangle()
+                        .fill(EvaluationDesign.border.opacity(0.8))
+                        .frame(height: 1)
+                }
+
+                // Filas de alumnado con scroll vertical; la columna izquierda de nombres
+                // vive fuera del ScrollView horizontal para que nunca se oculte.
+                ScrollView(.vertical, showsIndicators: true) {
+                    HStack(alignment: .top, spacing: 0) {
+                        LazyVStack(alignment: .leading, spacing: 8) {
+                            ForEach(state.students, id: \.id) { student in
+                                BulkRubricStudentNameRow(
+                                    studentId: student.id,
+                                    studentName: student.firstName + " " + student.lastName,
+                                    initials: initials(for: student),
+                                    isInjured: isStudentInjured(student, cache: cache),
+                                    pendingCount: cache.pendingCriteriaCount(for: student.id),
+                                    width: metrics.studentWidth,
+                                    height: rowHeight,
+                                    showsTrailingDivider: metrics.needsHorizontalScroll
+                                )
+                                .equatable()
+                            }
+                        }
+                        .frame(width: metrics.studentWidth, alignment: .leading)
+                        .zIndex(2)
+
+                        Group {
+                            if metrics.needsHorizontalScroll {
+                                ScrollView(.horizontal, showsIndicators: true) {
+                                    ZStack(alignment: .topLeading) {
+                                        GeometryReader { proxy in
+                                            Color.clear.preference(
+                                                key: BulkRightHorizontalOffsetKey.self,
+                                                value: max(0, -proxy.frame(in: .named("BulkRightHorizontalScroll")).minX)
+                                            )
+                                        }
+                                        .frame(width: 0, height: 0)
+
+                                        rightColumnsRows(
+                                            state: state,
+                                            rubric: rubric,
+                                            cache: cache,
+                                            suggestionsByStudent: suggestionsByStudent,
+                                            canPaste: canPaste,
+                                            metrics: metrics,
+                                            rowHeight: rowHeight,
+                                            rowActions: rowActions
+                                        )
+                                    }
+                                }
+                                .coordinateSpace(name: "BulkRightHorizontalScroll")
+                                .onPreferenceChange(BulkRightHorizontalOffsetKey.self) { newOffset in
+                                    if abs(rightHeaderHorizontalOffset - newOffset) > 0.5 {
+                                        rightHeaderHorizontalOffset = newOffset
+                                    }
+                                }
+                            } else {
+                                rightColumnsRows(
                                     state: state,
                                     rubric: rubric,
                                     cache: cache,
                                     suggestionsByStudent: suggestionsByStudent,
                                     canPaste: canPaste,
                                     metrics: metrics,
-                                    headerHeight: headerHeight,
                                     rowHeight: rowHeight,
                                     rowActions: rowActions
                                 )
                             }
-                        } else {
-                            rightColumnsStack(
-                                state: state,
-                                rubric: rubric,
-                                cache: cache,
-                                suggestionsByStudent: suggestionsByStudent,
-                                canPaste: canPaste,
-                                metrics: metrics,
-                                headerHeight: headerHeight,
-                                rowHeight: rowHeight,
-                                rowActions: rowActions
-                            )
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+        .appOnChange(of: metrics.needsHorizontalScroll) { needsScroll in
+            if !needsScroll && rightHeaderHorizontalOffset != 0 {
+                rightHeaderHorizontalOffset = 0
             }
         }
     }
 
-    private func rightColumnsStack(
+    private func rightColumnsRows(
         state: BulkRubricEvaluationUiState,
         rubric: RubricDetail,
         cache: BulkRubricEvaluationCache,
         suggestionsByStudent: [Int64: [Int64: RubricSelfAssessmentCriterionSuggestion]],
         canPaste: Bool,
         metrics: BulkRubricTableMetrics,
-        headerHeight: CGFloat,
         rowHeight: CGFloat,
         rowActions: BulkRubricRowActions
     ) -> some View {
         LazyVStack(alignment: .leading, spacing: 8) {
-            rightColumnsHeader(
-                rubric: rubric,
-                hasStudents: !state.students.isEmpty,
-                metrics: metrics,
-                height: headerHeight
-            )
-
             ForEach(state.students, id: \.id) { student in
                 BulkRubricStudentValuesRow(
                     studentId: student.id,
@@ -1290,6 +1357,13 @@ struct RubricBulkEvaluationSheet: View {
         }
         previousLevelsBeforeAutofill = nil
         aiLastSummaryMessage = "Se han revertido las sugerencias aplicadas."
+    }
+
+    private struct BulkRightHorizontalOffsetKey: PreferenceKey {
+        static var defaultValue: CGFloat = 0
+        static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+            value = nextValue()
+        }
     }
 }
 

@@ -97,6 +97,9 @@ class KmpContainer(val driver: SqlDriver) {
     // Marcas Fuerte / Necesita apoyo para grupos (migración 52). Viajan con SchoolRecordsSync.
     val studentGroupMarkRepository: com.migestor.shared.workgroup.StudentGroupMarkRepository =
         com.migestor.data.repository.StudentGroupMarkRepositorySqlDelight(database)
+    // Historial de agrupamientos y comentarios de grupo/alumno (migración 53).
+    val workGroupHistoryRepository: com.migestor.shared.workgroup.WorkGroupHistoryRepository =
+        com.migestor.data.repository.WorkGroupHistoryRepositorySqlDelight(database)
     val meetingRepository: MeetingRepository = MeetingRepositorySqlDelight(database)
     val plannerWeekPlanRepository: PlannerWeekPlanRepository = PlannerWeekPlanRepositorySqlDelight(database)
 

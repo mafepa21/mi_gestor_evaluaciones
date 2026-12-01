@@ -359,7 +359,8 @@ extension KmpBridge {
         learningSituationId: Int64? = nil,
         tabId: String? = nil,
         clearExisting: Bool = true,
-        skill: WorkGroupSkillRequest? = nil
+        skill: WorkGroupSkillRequest? = nil,
+        history: WorkGroupComposeHistoryInput? = nil
     ) -> [ComposedWorkGroup] {
         let situationKotlin = learningSituationId.map { KotlinLong(value: $0) }
         let composed = notebookViewModel.autoComposeWorkGroups(
@@ -370,7 +371,8 @@ extension KmpBridge {
             learningSituationId: situationKotlin,
             tabId: tabId,
             clearExisting: clearExisting,
-            skill: skill
+            skill: skill,
+            history: history
         )
         if let classId = notebookViewModel.currentClassId?.int64Value {
             scheduleNotebookSnapshotSync(forClassId: classId)

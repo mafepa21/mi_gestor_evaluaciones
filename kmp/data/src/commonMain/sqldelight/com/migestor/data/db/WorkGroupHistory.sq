@@ -1,0 +1,167 @@
+-- Historial de agrupamientos y comentarios de grupo/alumno (migración 53).
+-- El DDL debe coincidir letra por letra con 53.sqm: el test de ruta canónica
+-- compara instalación nueva y migrada (defaults e índices incluidos).
+-- En producción PRAGMA foreign_keys = 0: los borrados en cascada se hacen desde el repositorio.
+
+CREATE TABLE IF NOT EXISTS work_group_history_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id INTEGER NOT NULL,
+    tab_id TEXT NOT NULL DEFAULT '',
+    learning_situation_id INTEGER,
+    title TEXT NOT NULL DEFAULT '',
+    strategy TEXT NOT NULL DEFAULT '',
+    created_at_epoch_ms INTEGER NOT NULL DEFAULT 0,
+    updated_at_epoch_ms INTEGER NOT NULL DEFAULT 0,
+    device_id TEXT,
+    sync_version INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_wg_history_snapshots_class ON work_group_history_snapshots(class_id, created_at_epoch_ms DESC);
+
+CREATE TABLE IF NOT EXISTS work_group_history_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    snapshot_id INTEGER NOT NULL,
+    group_name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    comment TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_wg_history_groups_snapshot ON work_group_history_groups(snapshot_id, sort_order, id);
+
+CREATE TABLE IF NOT EXISTS work_group_history_members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    history_group_id INTEGER NOT NULL,
+    student_id INTEGER NOT NULL,
+    behavior_tag TEXT NOT NULL DEFAULT 'NONE',
+    comment TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_wg_history_members_group ON work_group_history_members(history_group_id);
+CREATE INDEX IF NOT EXISTS idx_wg_history_members_student ON work_group_history_members(student_id);
+
+CREATE TABLE IF NOT EXISTS work_group_active_feedback (
+    class_id INTEGER NOT NULL,
+    group_id INTEGER NOT NULL,
+    student_id INTEGER NOT NULL DEFAULT 0,
+    behavior_tag TEXT NOT NULL DEFAULT 'NONE',
+    comment TEXT NOT NULL DEFAULT '',
+    updated_at_epoch_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (group_id, student_id)
+);
+CREATE INDEX IF NOT EXISTS idx_wg_active_feedback_class ON work_group_active_feedback(class_id);
+
+-- Snapshots
+
+selectHistorySnapshotsByClass:
+SELECT id, class_id, tab_id, learning_situation_id, title, strategy, created_at_epoch_ms, updated_at_epoch_ms, device_id, sync_version
+FROM work_group_history_snapshots
+WHERE class_id = ?
+ORDER BY created_at_epoch_ms DESC, id DESC;
+
+selectHistorySnapshotById:
+SELECT id, class_id, tab_id, learning_situation_id, title, strategy, created_at_epoch_ms, updated_at_epoch_ms, device_id, sync_version
+FROM work_group_history_snapshots
+WHERE id = ?;
+
+insertHistorySnapshot:
+INSERT INTO work_group_history_snapshots(
+    class_id, tab_id, learning_situation_id, title, strategy, created_at_epoch_ms, updated_at_epoch_ms, device_id, sync_version
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1);
+
+selectLastHistorySnapshotId:
+SELECT last_insert_rowid() AS id;
+
+deleteHistorySnapshot:
+DELETE FROM work_group_history_snapshots WHERE id = ?;
+
+deleteHistorySnapshotsByClass:
+DELETE FROM work_group_history_snapshots WHERE class_id = ?;
+
+-- Groups in snapshot
+
+selectHistoryGroupsBySnapshot:
+SELECT id, snapshot_id, group_name, sort_order, comment
+FROM work_group_history_groups
+WHERE snapshot_id = ?
+ORDER BY sort_order ASC, id ASC;
+
+selectHistoryGroupsByClass:
+SELECT g.id, g.snapshot_id, g.group_name, g.sort_order, g.comment
+FROM work_group_history_groups g
+INNER JOIN work_group_history_snapshots s ON s.id = g.snapshot_id
+WHERE s.class_id = ?
+ORDER BY g.snapshot_id DESC, g.sort_order ASC, g.id ASC;
+
+insertHistoryGroup:
+INSERT INTO work_group_history_groups(snapshot_id, group_name, sort_order, comment)
+VALUES (?, ?, ?, ?);
+
+selectLastHistoryGroupId:
+SELECT last_insert_rowid() AS id;
+
+updateHistoryGroupComment:
+UPDATE work_group_history_groups
+SET comment = ?
+WHERE id = ?;
+
+deleteHistoryGroupsBySnapshot:
+DELETE FROM work_group_history_groups WHERE snapshot_id = ?;
+
+-- Members in snapshot group
+
+selectHistoryMembersByGroup:
+SELECT id, history_group_id, student_id, behavior_tag, comment
+FROM work_group_history_members
+WHERE history_group_id = ?
+ORDER BY id ASC;
+
+selectHistoryMembersByClass:
+SELECT m.id, m.history_group_id, m.student_id, m.behavior_tag, m.comment
+FROM work_group_history_members m
+INNER JOIN work_group_history_groups g ON g.id = m.history_group_id
+INNER JOIN work_group_history_snapshots s ON s.id = g.snapshot_id
+WHERE s.class_id = ?
+ORDER BY m.history_group_id ASC, m.id ASC;
+
+insertHistoryMember:
+INSERT INTO work_group_history_members(history_group_id, student_id, behavior_tag, comment)
+VALUES (?, ?, ?, ?);
+
+updateHistoryMemberFeedback:
+UPDATE work_group_history_members
+SET behavior_tag = ?, comment = ?
+WHERE id = ?;
+
+deleteHistoryMembersBySnapshot:
+DELETE FROM work_group_history_members
+WHERE history_group_id IN (
+    SELECT id FROM work_group_history_groups WHERE snapshot_id = ?
+);
+
+deleteHistoryMembersByStudent:
+DELETE FROM work_group_history_members WHERE student_id = ?;
+
+-- Active feedback (comments/tags on current board groups and their students)
+
+selectActiveFeedbackByClass:
+SELECT class_id, group_id, student_id, behavior_tag, comment, updated_at_epoch_ms
+FROM work_group_active_feedback
+WHERE class_id = ?;
+
+upsertActiveFeedback:
+INSERT INTO work_group_active_feedback(class_id, group_id, student_id, behavior_tag, comment, updated_at_epoch_ms)
+VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(group_id, student_id) DO UPDATE SET
+    class_id = excluded.class_id,
+    behavior_tag = excluded.behavior_tag,
+    comment = excluded.comment,
+    updated_at_epoch_ms = excluded.updated_at_epoch_ms;
+
+deleteActiveFeedbackEntry:
+DELETE FROM work_group_active_feedback WHERE group_id = ? AND student_id = ?;
+
+deleteActiveFeedbackByGroup:
+DELETE FROM work_group_active_feedback WHERE group_id = ?;
+
+deleteActiveFeedbackByClass:
+DELETE FROM work_group_active_feedback WHERE class_id = ?;
+
+deleteActiveFeedbackByStudent:
+DELETE FROM work_group_active_feedback WHERE student_id = ?;

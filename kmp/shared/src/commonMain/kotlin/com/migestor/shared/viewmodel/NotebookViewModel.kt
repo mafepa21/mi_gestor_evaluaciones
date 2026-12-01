@@ -1,6 +1,7 @@
 package com.migestor.shared.viewmodel
 
 import com.migestor.shared.usecase.NotebookEvaluation
+import com.migestor.shared.workgroup.WorkGroupComposeHistoryInput
 import com.migestor.shared.workgroup.WorkGroupMark
 import com.migestor.shared.domain.*
 import com.migestor.shared.formula.FormulaEvaluator
@@ -1893,6 +1894,7 @@ class NotebookViewModel(
         tabId: String? = null,
         clearExisting: Boolean = true,
         skill: WorkGroupSkillRequest? = null,
+        history: WorkGroupComposeHistoryInput? = null,
     ): List<ComposedWorkGroup> {
         if (activeClassId == null) return emptyList()
         val currentState = _state.value as? NotebookUiState.Data ?: return emptyList()
@@ -1910,8 +1912,18 @@ class NotebookViewModel(
         val technique = workGroupDimensionScores(skill?.techniqueColumnIds.orEmpty())
         val behaviour = workGroupDimensionScores(skill?.behaviourColumnIds.orEmpty())
         val leadership = workGroupDimensionScores(skill?.leadershipColumnIds.orEmpty())
+        val signalsByStudent = history?.studentSignals.orEmpty().associateBy { it.studentId }
+        val pairPenaltiesMap = history?.pairPenalties.orEmpty().associate { penalty ->
+            val key = if (penalty.studentA <= penalty.studentB) {
+                penalty.studentA to penalty.studentB
+            } else {
+                penalty.studentB to penalty.studentA
+            }
+            key to penalty.weight
+        }
         val inputs = currentState.sheet.rows.map { row ->
             val id = row.student.id
+            val signal = signalsByStudent[id]
             WorkGroupStudentInput(
                 studentId = id,
                 average = row.weightedAverage,
@@ -1921,6 +1933,9 @@ class NotebookViewModel(
                 behaviour = behaviour[id],
                 leadership = leadership[id],
                 mark = skill?.markFor(id) ?: WorkGroupMark.NONE,
+                disruptiveWeight = signal?.disruptiveCount ?: 0,
+                passiveWeight = signal?.passiveCount ?: 0,
+                cooperativeWeight = signal?.cooperativeCount ?: 0,
             )
         }
         val composed = ComposeWorkGroupsUseCase().compose(
@@ -1932,6 +1947,9 @@ class NotebookViewModel(
                 spreadInjured = spreadInjured,
                 oneLeaderPerGroup = skill?.oneLeaderPerGroup ?: true,
                 spreadLowBehaviour = skill?.spreadLowBehaviour ?: true,
+                avoidRepeatedGroups = history?.avoidRepeatedGroups ?: true,
+                pairPenalties = pairPenaltiesMap,
+                useFeedbackComments = history?.useFeedbackComments ?: true,
             ),
         )
         val situationId = learningSituationId?.takeUnless { it == -1L }

@@ -77,6 +77,9 @@ enum class WipeCategory(
             "quick_note_phrases",
             // Marcas Fuerte / Necesita apoyo para grupos: cuelgan del grupo (migración 52).
             "student_group_marks",
+            // Historial de agrupamientos y comentarios: cuelgan del grupo (migración 53).
+            "work_group_history_members", "work_group_history_groups", "work_group_history_snapshots",
+            "work_group_active_feedback",
             // Los torneos cuelgan de un curso (con o sin SdA): sin esto quedarían huérfanos al borrar cursos.
             "learning_situation_tournaments"
         )
@@ -94,7 +97,9 @@ enum class WipeCategory(
             // Lesiones con fecha (migración 51).
             "student_injuries",
             // Marcas para grupos: sin esto quedarían huérfanas al borrar alumnado (migración 52).
-            "student_group_marks"
+            "student_group_marks",
+            // Miembros y comentarios de grupos: sin esto quedarían huérfanos al borrar alumnado (migración 53).
+            "work_group_history_members", "work_group_active_feedback"
         )
     ),
     RUBRICS(

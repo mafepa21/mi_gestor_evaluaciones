@@ -1,0 +1,51 @@
+-- Migración 53: historial de agrupamientos y comentarios de grupo/alumno. Solo aditiva.
+--
+-- Guarda cada agrupamiento archivado (con su SA asociada si la tiene), sus grupos
+-- (con comentario de grupo) y sus miembros (con etiqueta de comportamiento y comentario),
+-- además de comentarios activos sobre los grupos del tablero antes de archivarlos.
+-- Sin FK (en producción PRAGMA foreign_keys = 0): los borrados en cascada se hacen en repositorio.
+-- El DDL debe coincidir letra por letra con WorkGroupHistory.sq (test de ruta canónica).
+
+CREATE TABLE IF NOT EXISTS work_group_history_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id INTEGER NOT NULL,
+    tab_id TEXT NOT NULL DEFAULT '',
+    learning_situation_id INTEGER,
+    title TEXT NOT NULL DEFAULT '',
+    strategy TEXT NOT NULL DEFAULT '',
+    created_at_epoch_ms INTEGER NOT NULL DEFAULT 0,
+    updated_at_epoch_ms INTEGER NOT NULL DEFAULT 0,
+    device_id TEXT,
+    sync_version INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_wg_history_snapshots_class ON work_group_history_snapshots(class_id, created_at_epoch_ms DESC);
+
+CREATE TABLE IF NOT EXISTS work_group_history_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    snapshot_id INTEGER NOT NULL,
+    group_name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    comment TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_wg_history_groups_snapshot ON work_group_history_groups(snapshot_id, sort_order, id);
+
+CREATE TABLE IF NOT EXISTS work_group_history_members (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    history_group_id INTEGER NOT NULL,
+    student_id INTEGER NOT NULL,
+    behavior_tag TEXT NOT NULL DEFAULT 'NONE',
+    comment TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_wg_history_members_group ON work_group_history_members(history_group_id);
+CREATE INDEX IF NOT EXISTS idx_wg_history_members_student ON work_group_history_members(student_id);
+
+CREATE TABLE IF NOT EXISTS work_group_active_feedback (
+    class_id INTEGER NOT NULL,
+    group_id INTEGER NOT NULL,
+    student_id INTEGER NOT NULL DEFAULT 0,
+    behavior_tag TEXT NOT NULL DEFAULT 'NONE',
+    comment TEXT NOT NULL DEFAULT '',
+    updated_at_epoch_ms INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (group_id, student_id)
+);
+CREATE INDEX IF NOT EXISTS idx_wg_active_feedback_class ON work_group_active_feedback(class_id);

@@ -542,6 +542,7 @@ struct RubricBulkEvaluationSheet: View {
     ) -> some View {
         let cellActions = bulkCellActions
         let groupSections = sortByWorkGroup ? workGroupSections(for: state) : []
+        let rows = displayRows(for: state, groupSections: groupSections)
         return NotebookSurface(cornerRadius: RubricsStyle.cardRadius, fill: NotebookStyle.surface, padding: 16) {
             LazyVStack(alignment: .leading, spacing: 16, pinnedViews: [.sectionHeaders]) {
                 HStack(spacing: 16) {
@@ -551,21 +552,11 @@ struct RubricBulkEvaluationSheet: View {
 
                 ForEach(rubric.criteria, id: \.criterion.id) { criterion in
                     Section {
-                        if !groupSections.isEmpty {
-                            ForEach(groupSections) { section in
+                        ForEach(rows) { row in
+                            switch row {
+                            case .teamHeader(let section):
                                 compactTeamHeader(section: section, criterion: criterion)
-                                ForEach(section.students, id: \.id) { student in
-                                    compactStudentRow(
-                                        student: student,
-                                        rubric: rubric,
-                                        criterion: criterion,
-                                        cache: cache,
-                                        cellActions: cellActions
-                                    )
-                                }
-                            }
-                        } else {
-                            ForEach(state.students, id: \.id) { student in
+                            case .student(let student):
                                 compactStudentRow(
                                     student: student,
                                     rubric: rubric,
@@ -740,34 +731,21 @@ struct RubricBulkEvaluationSheet: View {
                 // Filas de alumnado con scroll vertical; la columna izquierda de nombres
                 // vive fuera del ScrollView horizontal para que nunca se oculte.
                 let groupSections = sortByWorkGroup ? workGroupSections(for: state) : []
+                let rows = displayRows(for: state, groupSections: groupSections)
                 let groupHeaderHeight: CGFloat = 38
                 ScrollView(.vertical, showsIndicators: true) {
                     HStack(alignment: .top, spacing: 0) {
                         LazyVStack(alignment: .leading, spacing: 8) {
-                            if !groupSections.isEmpty {
-                                ForEach(groupSections) { section in
+                            ForEach(rows) { row in
+                                switch row {
+                                case .teamHeader(let section):
                                     leftTeamHeaderCell(
                                         section: section,
                                         width: metrics.studentWidth,
                                         height: groupHeaderHeight,
                                         showsTrailingDivider: metrics.needsHorizontalScroll
                                     )
-                                    ForEach(section.students, id: \.id) { student in
-                                        BulkRubricStudentNameRow(
-                                            studentId: student.id,
-                                            studentName: student.firstName + " " + student.lastName,
-                                            initials: initials(for: student),
-                                            isInjured: isStudentInjured(student, cache: cache),
-                                            pendingCount: cache.pendingCriteriaCount(for: student.id),
-                                            width: metrics.studentWidth,
-                                            height: rowHeight,
-                                            showsTrailingDivider: metrics.needsHorizontalScroll
-                                        )
-                                        .equatable()
-                                    }
-                                }
-                            } else {
-                                ForEach(state.students, id: \.id) { student in
+                                case .student(let student):
                                     BulkRubricStudentNameRow(
                                         studentId: student.id,
                                         studentName: student.firstName + " " + student.lastName,
@@ -798,10 +776,9 @@ struct RubricBulkEvaluationSheet: View {
                                         .frame(width: 0, height: 0)
 
                                         rightColumnsRows(
-                                            state: state,
+                                            rows: rows,
                                             rubric: rubric,
                                             cache: cache,
-                                            groupSections: groupSections,
                                             groupHeaderHeight: groupHeaderHeight,
                                             suggestionsByStudent: suggestionsByStudent,
                                             canPaste: canPaste,
@@ -819,10 +796,9 @@ struct RubricBulkEvaluationSheet: View {
                                 }
                             } else {
                                 rightColumnsRows(
-                                    state: state,
+                                    rows: rows,
                                     rubric: rubric,
                                     cache: cache,
-                                    groupSections: groupSections,
                                     groupHeaderHeight: groupHeaderHeight,
                                     suggestionsByStudent: suggestionsByStudent,
                                     canPaste: canPaste,
@@ -884,10 +860,9 @@ struct RubricBulkEvaluationSheet: View {
     }
 
     private func rightColumnsRows(
-        state: BulkRubricEvaluationUiState,
+        rows: [BulkRubricDisplayRow],
         rubric: RubricDetail,
         cache: BulkRubricEvaluationCache,
-        groupSections: [BulkRubricGroupSection],
         groupHeaderHeight: CGFloat,
         suggestionsByStudent: [Int64: [Int64: RubricSelfAssessmentCriterionSuggestion]],
         canPaste: Bool,
@@ -896,34 +871,16 @@ struct RubricBulkEvaluationSheet: View {
         rowActions: BulkRubricRowActions
     ) -> some View {
         LazyVStack(alignment: .leading, spacing: 8) {
-            if !groupSections.isEmpty {
-                ForEach(groupSections) { section in
+            ForEach(rows) { row in
+                switch row {
+                case .teamHeader(let section):
                     rightTeamHeaderRow(
                         section: section,
                         rubric: rubric,
                         metrics: metrics,
                         height: groupHeaderHeight
                     )
-                    ForEach(section.students, id: \.id) { student in
-                        BulkRubricStudentValuesRow(
-                            studentId: student.id,
-                            rubric: rubric,
-                            selectedLevels: cache.levels(for: student.id),
-                            score: cache.score(for: student.id),
-                            isInjured: isStudentInjured(student, cache: cache),
-                            aiSuggestions: suggestionsByStudent[student.id] ?? [:],
-                            focusedCriterionId: focusedBulkStudentId == student.id ? focusedBulkCriterionId : nil,
-                            canPaste: canPaste,
-                            isSavingInjury: savingInjuryStudentIds.contains(student.id),
-                            metrics: metrics,
-                            height: rowHeight,
-                            actions: rowActions
-                        )
-                        .equatable()
-                    }
-                }
-            } else {
-                ForEach(state.students, id: \.id) { student in
+                case .student(let student):
                     BulkRubricStudentValuesRow(
                         studentId: student.id,
                         rubric: rubric,
@@ -947,6 +904,21 @@ struct RubricBulkEvaluationSheet: View {
             maxWidth: metrics.needsHorizontalScroll ? nil : .infinity,
             alignment: .leading
         )
+    }
+
+    private func displayRows(
+        for state: BulkRubricEvaluationUiState,
+        groupSections: [BulkRubricGroupSection]
+    ) -> [BulkRubricDisplayRow] {
+        guard !groupSections.isEmpty else {
+            return state.students.map { .student($0) }
+        }
+        var rows: [BulkRubricDisplayRow] = []
+        for section in groupSections {
+            rows.append(.teamHeader(section))
+            rows.append(contentsOf: section.students.map { .student($0) })
+        }
+        return rows
     }
 
     private func rightTeamHeaderRow(
@@ -1763,6 +1735,18 @@ private struct BulkRubricGroupSection: Identifiable {
     let id: String
     let title: String
     let students: [Student]
+}
+
+private enum BulkRubricDisplayRow: Identifiable {
+    case teamHeader(BulkRubricGroupSection)
+    case student(Student)
+
+    var id: String {
+        switch self {
+        case .teamHeader(let section): return "team-\(section.id)"
+        case .student(let student): return "student-\(student.id)"
+        }
+    }
 }
 
 /// Petición para aplicar un mismo nivel a todo el alumnado o a un equipo en un criterio.

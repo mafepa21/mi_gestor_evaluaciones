@@ -277,10 +277,33 @@ extension NotebookModuleView {
     func openStructuredBulk(column: NotebookColumnDefinition, data: NotebookUiStateData) {
         focusedCellId = nil
         activeChoiceCellId = nil
+        let activeGroups = NotebookWorkGroupPolicy.activeGroups(
+            groups: data.sheet.workGroups,
+            members: data.sheet.workGroupMembers,
+            tabs: data.sheet.tabs,
+            activeTabId: activeNotebookTabId(data: data),
+            mode: groupByWorkGroupMode == NotebookWorkGroupPolicy.modeNone
+                ? NotebookWorkGroupPolicy.modeGeneral
+                : groupByWorkGroupMode
+        )
+        var groupByStudentId: [Int64: (name: String, order: Int)] = [:]
+        for (index, group) in activeGroups.enumerated() {
+            let memberIds = NotebookWorkGroupPolicy.memberIds(
+                group: group,
+                members: data.sheet.workGroupMembers
+            )
+            for studentId in memberIds where groupByStudentId[studentId] == nil {
+                groupByStudentId[studentId] = (name: group.name, order: index)
+            }
+        }
         let students = filteredRows(data: data).map { row in
-            StructuredInstrumentBulkRequest.Student(
+            let groupInfo = groupByStudentId[row.student.id]
+            return StructuredInstrumentBulkRequest.Student(
                 id: row.student.id,
-                name: "\(row.student.firstName) \(row.student.lastName)"
+                name: "\(row.student.firstName) \(row.student.lastName)",
+                sortName: "\(row.student.lastName) \(row.student.firstName)",
+                workGroupName: groupInfo?.name,
+                workGroupOrder: groupInfo?.order ?? .max
             )
         }
         structuredBulkRequest = StructuredInstrumentBulkRequest(
@@ -288,7 +311,8 @@ extension NotebookModuleView {
             classId: data.sheet.classId,
             columnId: column.id,
             title: column.title,
-            students: students
+            students: students,
+            initialGroupByWorkGroup: groupByWorkGroup
         )
     }
 

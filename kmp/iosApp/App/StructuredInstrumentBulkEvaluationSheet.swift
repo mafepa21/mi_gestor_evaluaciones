@@ -7,6 +7,9 @@ struct StructuredInstrumentBulkRequest: Identifiable {
     struct Student: Identifiable, Hashable {
         let id: Int64
         let name: String
+        let sortName: String
+        let workGroupName: String?
+        let workGroupOrder: Int
     }
 
     let id: String
@@ -14,6 +17,13 @@ struct StructuredInstrumentBulkRequest: Identifiable {
     let columnId: String
     let title: String
     let students: [Student]
+    let initialGroupByWorkGroup: Bool
+}
+
+private struct StudentGroupSection: Identifiable {
+    let id: String
+    let title: String
+    let students: [StructuredInstrumentBulkRequest.Student]
 }
 
 /// Hoja de evaluación masiva de una lista de cotejo: alumnos en filas e ítems en columnas.
@@ -36,10 +46,32 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
     @State private var loadError: String?
     @State private var failedStudentIds: [Int64] = []
     @State private var selectedGroupId: String = Self.allGroupsId
+    @State private var sortByWorkGroup: Bool
     @State private var applyAllItemIndex: Int?
     @State private var applyAllValue: String = "4"
+    @State private var applyTargetGroupName: String?
 
     private static let allGroupsId = "__todas__"
+    private static let studentColumnWidth: CGFloat = 168
+    private static let gradeColumnWidth: CGFloat = 68
+    private static let headerHeight: CGFloat = 84
+    private static let studentRowHeight: CGFloat = 56
+    private static let groupHeaderHeight: CGFloat = 40
+    private static let columnSpacing: CGFloat = 12
+
+    init(
+        bridge: KmpBridge,
+        request: StructuredInstrumentBulkRequest,
+        onSaved: @escaping (_ studentIds: [Int64]) -> Void,
+        onClose: @escaping () -> Void
+    ) {
+        self.bridge = bridge
+        self.request = request
+        self.onSaved = onSaved
+        self.onClose = onClose
+        let hasGroups = request.students.contains { $0.workGroupName != nil }
+        self._sortByWorkGroup = State(initialValue: request.initialGroupByWorkGroup && hasGroups)
+    }
 
     var body: some View {
         NavigationStack {
@@ -73,14 +105,26 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
             applyAllTitle,
             isPresented: Binding(
                 get: { applyAllItemIndex != nil },
-                set: { if !$0 { applyAllItemIndex = nil } }
+                set: {
+                    if !$0 {
+                        applyAllItemIndex = nil
+                        applyTargetGroupName = nil
+                    }
+                }
             ),
             titleVisibility: .visible
         ) {
             if let index = applyAllItemIndex {
                 Button("Solo a los vacíos") { applyToAll(itemIndex: index, overwrite: false) }
-                Button("Sobrescribir a todos", role: .destructive) { applyToAll(itemIndex: index, overwrite: true) }
-                Button("Cancelar", role: .cancel) {}
+                Button(
+                    applyTargetGroupName != nil ? "Sobrescribir al grupo" : "Sobrescribir a todos",
+                    role: .destructive
+                ) {
+                    applyToAll(itemIndex: index, overwrite: true)
+                }
+                Button("Cancelar", role: .cancel) {
+                    applyTargetGroupName = nil
+                }
             }
         } message: {
             Text("Se pondrá «\(applyAllDisplayValue)». Los cambios no se guardan hasta pulsar Guardar.")
@@ -109,8 +153,8 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
                 if !failedStudentIds.isEmpty {
                     failureBanner
                 }
-                if let groups = sessionGroups {
-                    sessionPicker(groups)
+                if sessionGroups != nil || hasWorkGroups {
+                    topControlsBar
                 }
                 grid
                 footer
@@ -132,6 +176,33 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
         .accessibilityElement(children: .combine)
     }
 
+    @ViewBuilder
+    private var topControlsBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) {
+                if let groups = sessionGroups {
+                    sessionPicker(groups)
+                }
+                if hasWorkGroups {
+                    if sessionGroups != nil {
+                        Spacer(minLength: 8)
+                    }
+                    workGroupSortPicker
+                }
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                if let groups = sessionGroups {
+                    sessionPicker(groups)
+                }
+                if hasWorkGroups {
+                    workGroupSortPicker
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+    }
+
     private func sessionPicker(_ groups: [ObservationSessionGroup]) -> some View {
         Picker("Sesión", selection: $selectedGroupId) {
             ForEach(groups) { group in
@@ -140,48 +211,198 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
             Text("Todas").tag(Self.allGroupsId)
         }
         .pickerStyle(.segmented)
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+    }
+
+    private var workGroupSortPicker: some View {
+        Picker("Orden", selection: $sortByWorkGroup) {
+            Text("Alfabético").tag(false)
+            Text("Por grupos").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .fixedSize(horizontal: true, vertical: false)
+        .accessibilityLabel("Ordenar alumnado")
     }
 
     private var grid: some View {
-        ScrollView([.horizontal, .vertical]) {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 0) {
-                GridRow {
-                    Text("Alumno")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 160, alignment: .leading)
-                    ForEach(visibleItemIndices, id: \.self) { index in
-                        columnHeader(index: index)
-                    }
-                    Text("Nota")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .frame(minWidth: 70)
-                }
-                .padding(.vertical, 8)
-                Divider()
-                ForEach(request.students) { student in
-                    GridRow {
-                        Text(student.name)
-                            .font(.body)
-                            .lineLimit(2)
-                            .frame(minWidth: 160, alignment: .leading)
-                        ForEach(visibleItemIndices, id: \.self) { index in
-                            itemControl(student: student, index: index)
-                        }
-                        gradeLabel(for: student)
-                    }
-                    .padding(.vertical, 6)
+        GeometryReader { proxy in
+            let widths = resolvedColumnWidths(for: proxy.size.width)
+            ScrollView(.vertical, showsIndicators: true) {
+                HStack(alignment: .top, spacing: 0) {
+                    leftStickyColumn
+                        .frame(width: Self.studentColumnWidth)
                     Divider()
+                    ScrollView(.horizontal, showsIndicators: true) {
+                        rightScrollableGrid(widths: widths)
+                            .padding(.leading, 12)
+                            .padding(.trailing, 16)
+                    }
                 }
             }
-            .padding(.horizontal, 16)
         }
     }
 
-    private func columnHeader(index: Int) -> some View {
+    private var leftStickyColumn: some View {
+        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+            Section {
+                if sortByWorkGroup {
+                    ForEach(groupedSections) { section in
+                        leftGroupHeaderCell(section: section)
+                        Divider()
+                        ForEach(section.students) { student in
+                            leftStudentCell(student)
+                            Divider()
+                        }
+                    }
+                } else {
+                    ForEach(displayedStudents) { student in
+                        leftStudentCell(student)
+                        Divider()
+                    }
+                }
+            } header: {
+                VStack(spacing: 0) {
+                    HStack {
+                        Text("Alumno")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.leading, 16)
+                    .padding(.trailing, 8)
+                    .frame(height: Self.headerHeight)
+                    .background(stickyHeaderBackground)
+                    Divider()
+                }
+            }
+        }
+    }
+
+    private func leftGroupHeaderCell(section: StudentGroupSection) -> some View {
+        HStack(spacing: 8) {
+            Text(section.title)
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Text("\(section.students.count)")
+                .font(.caption.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.secondary.opacity(0.14), in: Capsule())
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .frame(height: Self.groupHeaderHeight)
+        .background(groupHeaderBackground)
+    }
+
+    private func leftStudentCell(_ student: StructuredInstrumentBulkRequest.Student) -> some View {
+        HStack {
+            Text(student.name)
+                .font(.body)
+                .lineLimit(2)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 16)
+        .padding(.trailing, 8)
+        .frame(height: Self.studentRowHeight)
+    }
+
+    private func rightScrollableGrid(widths: [Int: CGFloat]) -> some View {
+        LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+            Section {
+                if sortByWorkGroup {
+                    ForEach(groupedSections) { section in
+                        rightGroupHeaderRow(section: section, widths: widths)
+                        Divider()
+                        ForEach(section.students) { student in
+                            rightStudentRow(student: student, widths: widths)
+                            Divider()
+                        }
+                    }
+                } else {
+                    ForEach(displayedStudents) { student in
+                        rightStudentRow(student: student, widths: widths)
+                        Divider()
+                    }
+                }
+            } header: {
+                VStack(spacing: 0) {
+                    HStack(spacing: Self.columnSpacing) {
+                        ForEach(visibleItemIndices, id: \.self) { index in
+                            columnHeader(index: index, width: widths[index] ?? minColumnWidth(for: templateItems[index]))
+                        }
+                        Text("Nota")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .frame(width: Self.gradeColumnWidth)
+                    }
+                    .frame(height: Self.headerHeight)
+                    .background(stickyHeaderBackground)
+                    Divider()
+                }
+            }
+        }
+    }
+
+    private func rightGroupHeaderRow(section: StudentGroupSection, widths: [Int: CGFloat]) -> some View {
+        HStack(spacing: Self.columnSpacing) {
+            ForEach(visibleItemIndices, id: \.self) { index in
+                let item = templateItems[index]
+                let width = widths[index] ?? minColumnWidth(for: item)
+                if isEditable(item) {
+                    Menu {
+                        ForEach(item.type == .check ? ["true", "false"] : ["4", "3", "2", "1"], id: \.self) { value in
+                            Button(value == "true" ? "Sí" : value == "false" ? "No" : value) {
+                                applyTargetGroupName = section.title
+                                applyAllValue = value
+                                applyAllItemIndex = index
+                            }
+                        }
+                    } label: {
+                        Label("Aplicar…", systemImage: "person.2.fill")
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                    }
+                    .frame(width: width, height: Self.groupHeaderHeight, alignment: .leading)
+                    .accessibilityLabel("Aplicar al grupo \(section.title): \(indicatorTitle(item.title))")
+                } else {
+                    Color.clear
+                        .frame(width: width, height: Self.groupHeaderHeight)
+                }
+            }
+            Color.clear
+                .frame(width: Self.gradeColumnWidth, height: Self.groupHeaderHeight)
+        }
+        .background(groupHeaderBackground)
+    }
+
+    private func rightStudentRow(student: StructuredInstrumentBulkRequest.Student, widths: [Int: CGFloat]) -> some View {
+        HStack(spacing: Self.columnSpacing) {
+            ForEach(visibleItemIndices, id: \.self) { index in
+                let width = widths[index] ?? minColumnWidth(for: templateItems[index])
+                itemControl(student: student, index: index, width: width)
+            }
+            gradeLabel(for: student)
+        }
+        .frame(height: Self.studentRowHeight)
+    }
+
+    private var stickyHeaderBackground: Color {
+        #if os(iOS)
+        Color(uiColor: .systemBackground)
+        #else
+        Color(nsColor: .windowBackgroundColor)
+        #endif
+    }
+
+    private var groupHeaderBackground: Color {
+        NotebookStyle.primaryTint.opacity(0.08)
+    }
+
+    private func columnHeader(index: Int, width: CGFloat) -> some View {
         let item = templateItems[index]
         return VStack(alignment: .leading, spacing: 2) {
             Text(indicatorTitle(item.title))
@@ -192,6 +413,7 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
                 Menu("Para todos…") {
                     ForEach(item.type == .check ? ["true", "false"] : ["4", "3", "2", "1"], id: \.self) { value in
                         Button(value == "true" ? "Sí" : value == "false" ? "No" : value) {
+                            applyTargetGroupName = nil
                             applyAllValue = value
                             applyAllItemIndex = index
                         }
@@ -199,22 +421,22 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
                 }
                 .font(.subheadline.weight(.semibold))
                 .fixedSize()
-                .frame(minHeight: 44)
+                .frame(minHeight: 36)
                 .accessibilityLabel("Poner a todos: \(indicatorTitle(item.title))")
             }
         }
-        .frame(width: columnWidth(for: item), alignment: .leading)
+        .frame(width: width, alignment: .leading)
     }
 
     @ViewBuilder
-    private func itemControl(student: StructuredInstrumentBulkRequest.Student, index: Int) -> some View {
+    private func itemControl(student: StructuredInstrumentBulkRequest.Student, index: Int, width: CGFloat) -> some View {
         let item = templateItems[index]
         switch item.type {
         case .scale14:
             // Celda `Equatable`: un toque solo redibuja la celda tocada, no todo el grid.
             StructuredBulkScaleCell(
                 value: models[student.id]?.items[safe: index]?.numberValue ?? "",
-                width: columnWidth(for: item),
+                width: width,
                 accessibilityText: "\(indicatorTitle(item.title)), \(student.name)",
                 selection: numberBinding(studentId: student.id, index: index)
             )
@@ -222,7 +444,7 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
         case .check:
             StructuredBulkCheckCell(
                 isOn: models[student.id]?.items[safe: index]?.boolValue ?? false,
-                width: columnWidth(for: item),
+                width: width,
                 accessibilityText: "\(indicatorTitle(item.title)), \(student.name)",
                 binding: boolBinding(studentId: student.id, index: index)
             )
@@ -232,7 +454,7 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .frame(width: columnWidth(for: item))
+                .frame(width: width)
                 .help("Este tipo de pregunta se responde en la hoja individual")
         }
     }
@@ -259,7 +481,7 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
                     .accessibilityLabel("Sin nota")
             }
         }
-        .frame(minWidth: 70)
+        .frame(width: Self.gradeColumnWidth)
     }
 
     private var footer: some View {
@@ -278,6 +500,42 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
     }
 
     // MARK: - Datos derivados
+
+    private var hasWorkGroups: Bool {
+        request.students.contains { $0.workGroupName != nil }
+    }
+
+    private var displayedStudents: [StructuredInstrumentBulkRequest.Student] {
+        request.students.sorted {
+            $0.sortName.localizedStandardCompare($1.sortName) == .orderedAscending
+        }
+    }
+
+    private var groupedSections: [StudentGroupSection] {
+        var bucket: [String: (order: Int, students: [StructuredInstrumentBulkRequest.Student])] = [:]
+        for student in request.students {
+            let groupTitle = student.workGroupName ?? "Sin grupo"
+            var entry = bucket[groupTitle] ?? (order: student.workGroupOrder, students: [])
+            entry.order = min(entry.order, student.workGroupOrder)
+            entry.students.append(student)
+            bucket[groupTitle] = entry
+        }
+        return bucket.map { title, entry in
+            StudentGroupSection(
+                id: title,
+                title: title,
+                students: entry.students.sorted {
+                    $0.sortName.localizedStandardCompare($1.sortName) == .orderedAscending
+                }
+            )
+        }
+        .sorted { lhs, rhs in
+            let leftOrder = bucket[lhs.title]?.order ?? .max
+            let rightOrder = bucket[rhs.title]?.order ?? .max
+            if leftOrder != rightOrder { return leftOrder < rightOrder }
+            return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+        }
+    }
 
     /// Ítems de la plantilla, tomados del primer alumno cargado (todas las celdas de la columna
     /// comparten plantilla).
@@ -315,7 +573,8 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
 
     private var applyAllTitle: String {
         guard let index = applyAllItemIndex, templateItems.indices.contains(index) else { return "" }
-        return "Poner a todos: \(indicatorTitle(templateItems[index].title))"
+        let target = applyTargetGroupName ?? "todos"
+        return "Poner a \(target): \(indicatorTitle(templateItems[index].title))"
     }
 
     private var applyAllDisplayValue: String {
@@ -330,8 +589,50 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
         item.type == .scale14 || item.type == .check
     }
 
-    private func columnWidth(for item: StructuredInstrumentEvaluationItem) -> CGFloat {
-        item.type == .scale14 ? 240 : 120
+    private func minColumnWidth(for item: StructuredInstrumentEvaluationItem) -> CGFloat {
+        switch item.type {
+        case .scale14: return 168
+        case .check: return 84
+        default: return 100
+        }
+    }
+
+    private func maxColumnWidth(for item: StructuredInstrumentEvaluationItem) -> CGFloat {
+        switch item.type {
+        case .scale14: return 220
+        case .check: return 120
+        default: return 140
+        }
+    }
+
+    private func resolvedColumnWidths(for availableWidth: CGFloat) -> [Int: CGFloat] {
+        let indices = visibleItemIndices
+        guard !indices.isEmpty else { return [:] }
+        let spacingTotal = CGFloat(indices.count) * Self.columnSpacing
+        // 1pt vertical divider + 12pt leading + 16pt trailing padding on right grid
+        let criteriaAvailable = max(0, availableWidth - Self.studentColumnWidth - Self.gradeColumnWidth - 29 - spacingTotal)
+
+        var widths: [Int: CGFloat] = [:]
+        var totalMin: CGFloat = 0
+        for index in indices {
+            let minW = minColumnWidth(for: templateItems[index])
+            widths[index] = minW
+            totalMin += minW
+        }
+
+        guard criteriaAvailable > totalMin, totalMin > 0 else {
+            return widths
+        }
+
+        let extra = criteriaAvailable - totalMin
+        for index in indices {
+            let item = templateItems[index]
+            let minW = minColumnWidth(for: item)
+            let maxW = maxColumnWidth(for: item)
+            let share = extra * (minW / totalMin)
+            widths[index] = min(maxW, floor(minW + share))
+        }
+        return widths
     }
 
     private func indicatorTitle(_ title: String) -> String {
@@ -395,7 +696,13 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
     }
 
     private func applyToAll(itemIndex: Int, overwrite: Bool) {
-        for student in request.students {
+        let targetStudents: [StructuredInstrumentBulkRequest.Student]
+        if let targetGroupName = applyTargetGroupName {
+            targetStudents = request.students.filter { ($0.workGroupName ?? "Sin grupo") == targetGroupName }
+        } else {
+            targetStudents = request.students
+        }
+        for student in targetStudents {
             guard var model = models[student.id], model.items.indices.contains(itemIndex) else { continue }
             switch model.items[itemIndex].type {
             case .scale14:
@@ -412,6 +719,7 @@ struct StructuredInstrumentBulkEvaluationSheet: View {
             models[student.id] = model
         }
         applyAllItemIndex = nil
+        applyTargetGroupName = nil
     }
 
     // MARK: - Carga y guardado

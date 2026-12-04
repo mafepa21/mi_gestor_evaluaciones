@@ -877,6 +877,7 @@ extension KmpBridge {
             serverEpochMs: pull.serverEpochMs,
             refreshAfterApply: refreshAfterApply
         )
+        _ = await syncWebSubmissionAssetsIfPaired()
         if !silent {
             publishSyncState {
                 $0.syncStatusMessage = "Pull OK (\(pull.changeCount) cambios)"
@@ -5433,6 +5434,8 @@ enum LanSyncRefreshPlan {
         case evaluation
         /// Resumen de todo: cualquier cambio le afecta.
         case dashboard
+        /// Entregas web (formularios publicados, enlaces, entregas).
+        case webSubmissions
     }
 
     static func affects(_ screen: Screen, entities: Set<String>) -> Bool {
@@ -5472,7 +5475,86 @@ enum LanSyncRefreshPlan {
             ])
         case .dashboard:
             return !entities.isEmpty
+        case .webSubmissions:
+            return !entities.isDisjoint(with: [
+                ModuleRecordsSync.companion.WEB_FORM_BUNDLE,
+                "notebook_column",
+                "notebook_instrument_template",
+                "notebook_instrument_item",
+                "class",
+                "student",
+                "class_roster",
+            ])
         }
+    }
+}
+
+extension KmpBridge {
+    /// Sincroniza el paquete privado de Entregas web (enlaces, seguimiento y claves)
+    /// por el canal TLS cifrado de Sync LAN. Devuelve los IDs presentes tras la fusión.
+    @discardableResult
+    func syncWebSubmissionAssetsIfPaired() async -> Set<String> {
+        let host: String
+        let token: String
+        #if os(macOS)
+        let desktopStore = IosKeychainStore(service: "com.migestor.sync.desktop")
+        guard let pairedToken = desktopStore.loadString(key: "paired-token"),
+              LanLocalNotifyPolicy.shouldAttachBearer(token: pairedToken) else {
+            return []
+        }
+        host = (pairedSyncHost?.isEmpty == false ? pairedSyncHost! : "127.0.0.1")
+        token = pairedToken
+        #else
+        guard let pairedHost = pairedSyncHost, !pairedHost.isEmpty,
+              let pairedToken = syncToken, !pairedToken.isEmpty else {
+            return []
+        }
+        host = pairedHost
+        token = pairedToken
+        #endif
+
+        let localFormIds = (try? await container.webSubmissionsRepository.listAllFormInstances().map(\.formInstanceId)) ?? []
+        guard let remoteData = try? await lanSyncClient.fetchWebSubmissionAssets(
+            host: host,
+            token: token,
+            pinnedFingerprint: pairedServerFingerprint
+        ),
+        let remoteBundle = try? JSONDecoder().decode(WebSubmissionAssetsBundle.self, from: remoteData) else {
+            return []
+        }
+
+        let targetIds = Array(Set(localFormIds).union(remoteBundle.forms.keys))
+        let localBundle = await Task.detached(priority: .userInitiated) {
+            WebSubmissionLanSync.captureLocal(formInstanceIds: targetIds)
+        }.value
+
+        let outcome = WebSubmissionLanSync.merge(local: localBundle, remote: remoteBundle)
+        if outcome.changedLocal {
+            await Task.detached(priority: .userInitiated) {
+                WebSubmissionLanSync.applyToLocal(outcome.merged)
+            }.value
+        }
+        if outcome.changedRemote, let encoded = try? JSONEncoder().encode(outcome.merged) {
+            try? await lanSyncClient.uploadWebSubmissionAssets(
+                host: host,
+                token: token,
+                data: encoded,
+                pinnedFingerprint: pairedServerFingerprint
+            )
+        }
+        return Set(outcome.merged.forms.keys)
+    }
+
+    /// Garantiza paridad completa de Entregas web entre Mac e iPad al entrar o refrescar.
+    func syncWebSubmissionsParity() async {
+        let remoteFormIds = await syncWebSubmissionAssetsIfPaired()
+        #if os(iOS)
+        let localFormIds = Set((try? await container.webSubmissionsRepository.listAllFormInstances().map(\.formInstanceId)) ?? [])
+        if !remoteFormIds.isEmpty && !remoteFormIds.isSubset(of: localFormIds) {
+            await syncNow(reason: "web_submissions_parity", forceFullPull: true, silent: true)
+            _ = await syncWebSubmissionAssetsIfPaired()
+        }
+        #endif
     }
 }
 

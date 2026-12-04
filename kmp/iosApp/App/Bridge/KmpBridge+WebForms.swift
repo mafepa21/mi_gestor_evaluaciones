@@ -173,6 +173,7 @@ extension KmpBridge {
             formInstanceId: formInstanceId,
             updatedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000)
         )
+        notifyWebSubmissionsSyncNeeded()
     }
 
     /// Revoca varias tareas en una transacción del repositorio y conserva la
@@ -183,6 +184,7 @@ extension KmpBridge {
             formInstanceIds: formInstanceIds,
             updatedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000)
         )
+        notifyWebSubmissionsSyncNeeded()
     }
 
     /// Archiva tareas solo en la bandeja local. No revoca el formulario web.
@@ -192,6 +194,7 @@ extension KmpBridge {
             formInstanceIds: formInstanceIds,
             updatedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000)
         )
+        notifyWebSubmissionsSyncNeeded()
     }
 
     func restoreArchivedWebForms(formInstanceIds: [String]) async throws {
@@ -200,6 +203,14 @@ extension KmpBridge {
             formInstanceIds: formInstanceIds,
             updatedAtEpochMs: Int64(Date().timeIntervalSince1970 * 1000)
         )
+        notifyWebSubmissionsSyncNeeded()
+    }
+
+    func notifyWebSubmissionsSyncNeeded() {
+        #if os(iOS)
+        triggerAutoSyncSoon(delayNanoseconds: 250_000_000)
+        #endif
+        Task { await self.syncWebSubmissionAssetsIfPaired() }
     }
 
     struct WebPeerGroupInfo: Identifiable, Hashable {
@@ -573,6 +584,7 @@ extension KmpBridge {
         let carpeta = try Self.writePublishedFiles(publicado, title: detalle.template_.title)
         // Portal del alumnado: el formulario nuevo entra en el tablón de quien tenga cuenta.
         schedulePortalRepublish(formInstanceIds: [publicado.formInstanceId])
+        notifyWebSubmissionsSyncNeeded()
 
         return WebPublishResult(
             formInstanceId: publicado.formInstanceId,
@@ -945,6 +957,7 @@ extension KmpBridge {
             refreshCurrentNotebook()
             // Portal del alumnado: lo importado pasa a «Hecho» en el tablón.
             schedulePortalRepublish(formInstanceIds: Set(decisions.map(\.draft.formInstanceId)))
+            notifyWebSubmissionsSyncNeeded()
         }
 
         return resultado

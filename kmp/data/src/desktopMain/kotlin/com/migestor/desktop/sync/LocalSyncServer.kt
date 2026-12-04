@@ -65,6 +65,7 @@ import javax.net.ssl.TrustManagerFactory
 
 private const val HANDSHAKE_BODY_LIMIT_BYTES = 16 * 1024
 private const val SYNC_BODY_LIMIT_BYTES = 2 * 1024 * 1024
+private const val WEB_ASSETS_BODY_LIMIT_BYTES = 8 * 1024 * 1024
 private const val DOCUMENT_BODY_LIMIT_BYTES = 25 * 1024 * 1024
 private const val PAIRING_PIN_TTL_MS = 10 * 60 * 1000L
 
@@ -286,6 +287,8 @@ class LocalSyncServer(
     }
 
     private val learningSituationDocumentsDirectory = File(getAppDataPath("learning-situations")).apply { mkdirs() }
+    private val webSubmissionsAssetsFile = File(getAppDataPath("web-submissions-assets.json"))
+    private val webSubmissionsAssetsLock = Any()
     private val json = Json { ignoreUnknownKeys = true }
     private val sseConnections = java.util.concurrent.CopyOnWriteArrayList<HttpExchange>()
     // Canal en directo de torneos (/live/*): lista propia para no mezclarla con los avisos de sync
@@ -614,6 +617,47 @@ class LocalSyncServer(
                         target.writeBytes(bytes)
                         ex.respond(200, """{"ok":true}""")
                     }
+                }
+                else -> ex.respond(405, """{"error":"method_not_allowed"}""")
+            }
+        }
+
+        https.createContext("/sync/web-submissions-assets") { ex ->
+            if (!isAuthorized(ex)) return@createContext
+            when (ex.requestMethod) {
+                "GET" -> {
+                    val payload = synchronized(webSubmissionsAssetsLock) {
+                        if (webSubmissionsAssetsFile.exists()) {
+                            webSubmissionsAssetsFile.readText(Charsets.UTF_8)
+                        } else {
+                            """{"version":1,"updatedAtEpochMs":0,"forms":{}}"""
+                        }
+                    }
+                    ex.respond(200, payload)
+                }
+                "POST" -> {
+                    val body = ex.readBodyOrReject(WEB_ASSETS_BODY_LIMIT_BYTES) ?: return@createContext
+                    val parsed = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+                    if (parsed == null) {
+                        ex.respond(400, """{"error":"invalid_json"}""")
+                        return@createContext
+                    }
+                    synchronized(webSubmissionsAssetsLock) {
+                        webSubmissionsAssetsFile.parentFile?.mkdirs()
+                        val temp = File(webSubmissionsAssetsFile.parentFile, "${webSubmissionsAssetsFile.name}.tmp")
+                        temp.writeText(body, Charsets.UTF_8)
+                        runCatching {
+                            java.nio.file.Files.setPosixFilePermissions(
+                                temp.toPath(),
+                                java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"),
+                            )
+                        }
+                        if (!temp.renameTo(webSubmissionsAssetsFile)) {
+                            webSubmissionsAssetsFile.writeText(body, Charsets.UTF_8)
+                            temp.delete()
+                        }
+                    }
+                    ex.respond(200, """{"ok":true}""")
                 }
                 else -> ex.respond(405, """{"error":"method_not_allowed"}""")
             }

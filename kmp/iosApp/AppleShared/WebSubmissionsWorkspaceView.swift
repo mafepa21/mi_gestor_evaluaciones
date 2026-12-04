@@ -1,9 +1,19 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import MiGestorKit
 
 #if os(macOS)
 import AppKit
+#elseif canImport(UIKit)
+import UIKit
 #endif
+
+private struct WebEmailSheetRequest: Identifiable {
+    let id = UUID()
+    let task: WebSubmissionTaskInfo
+    let mode: WebSubmissionMailComposerMode
+    let preselectedStudentIds: Set<Int64>?
+}
 
 /// Bandeja operativa de Entregas web.
 ///
@@ -47,23 +57,33 @@ struct WebSubmissionsWorkspaceView: View {
     @State private var showingPortal = false
     @State private var publishing = false
     @State private var publishResult: WebPublishResult?
-    @State private var emailTask: WebSubmissionTaskInfo?
+    @State private var pendingReminderSchedule: WebReminderSchedule?
+    @State private var emailRequest: WebEmailSheetRequest?
     @State private var passportTask: WebSubmissionTaskInfo?
     @State private var peerTask: WebSubmissionTaskInfo?
     @State private var taskToRevoke: WebSubmissionTaskInfo?
+    @State private var selectedDetailTaskId: String?
+    @State private var compactDetailTask: WebSubmissionTaskInfo?
+    @State private var loadingLinksTaskId: String?
+    @State private var trackingByFormInstanceId: [String: WebTaskTrackingState] = [:]
+    @State private var manualReminderTasks: [WebSubmissionTaskInfo] = []
+    @State private var reminderNotice: String?
+    @State private var showingManualImportPicker = false
+    @State private var manualImportPreview: WebSubmissionImportPreview?
     @State private var selectionMode = false
     @State private var selectedTaskIDs: Set<String> = []
     @State private var bulkActionToConfirm: WebSubmissionBulkAction?
     @State private var bulkProcessing = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: 16) {
             header
-            filters
 
             #if os(macOS)
             selectionBar
             #endif
+
+            reminderBanner
 
             if let importSummary {
                 Label(importSummary, systemImage: "checkmark.circle.fill")
@@ -71,15 +91,28 @@ struct WebSubmissionsWorkspaceView: View {
                     .foregroundStyle(.green)
             }
 
-            taskList
+            masterDetailContent
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task {
             if creationClassId == nil {
                 creationClassId = bridge.selectedStudentsClassId ?? bridge.classes.first?.id
             }
             await reload()
             await collectFromInbox()
+            await processDueReminders()
+            // Comprueba recordatorios pendientes cada 15 minutos mientras el Mac esté abierto.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(900))
+                guard !Task.isCancelled else { break }
+                await collectFromInbox(reportErrors: false)
+                await processDueReminders()
+            }
+        }
+        .task(id: selectedDetailTaskId) {
+            if let task = selectedDetailTask {
+                await loadLinksAndTracking(for: task)
+            }
         }
         // Revisar las columnas publicables es una consulta por columna: solo se hace
         // al abrir la hoja de publicar, no al entrar en la pantalla.
@@ -87,11 +120,35 @@ struct WebSubmissionsWorkspaceView: View {
             guard showingPublish else { return }
             await reloadCreationInstruments()
         }
+        .fileImporter(
+            isPresented: $showingManualImportPicker,
+            allowedContentTypes: [.mgsub],
+            allowsMultipleSelection: true
+        ) { result in
+            handleManualImportFiles(result)
+        }
+        .sheet(item: $manualImportPreview) { lote in
+            WebSubmissionImportSheet(
+                formTitle: "Lote de entregas",
+                preview: lote,
+                roster: [],
+                isImporting: importing,
+                onConfirm: { decisions in
+                    Task { await confirmImport(decisions) }
+                },
+                taskInfoByFormInstanceId: Dictionary(uniqueKeysWithValues: tasks.map { ($0.formInstanceId, $0) }),
+                rosterByFormInstanceId: snapshots.mapValues(\.roster)
+            )
+        }
         .sheet(isPresented: $showingPublish) {
             WebSubmissionPublishSheet(
                 classId: creationClassId ?? 0,
                 className: creationClassName,
                 instruments: creationInstruments,
+                availableGroups: bridge.classes.map { (id: $0.id, name: $0.name) },
+                onSelectClass: { newClassId in
+                    creationClassId = newClassId
+                },
                 baseURL: $baseURL,
                 deliveryEmail: $deliveryEmail,
                 isPublishing: publishing,
@@ -109,6 +166,19 @@ struct WebSubmissionsWorkspaceView: View {
                         )
                     }
                 },
+                onScheduleReminder: { schedule in
+                    pendingReminderSchedule = schedule
+                },
+                onSendLinksNow: { result in
+                    showingPublish = false
+                    Task {
+                        if let task = tasks.first(where: { $0.formInstanceId == result.formInstanceId }) {
+                            selectedDetailTaskId = task.formInstanceId
+                            await loadLinksAndTracking(for: task)
+                            emailRequest = WebEmailSheetRequest(task: task, mode: .initial, preselectedStudentIds: nil)
+                        }
+                    }
+                },
                 onDetectPeerGroups: { columnId in
                     await bridge.detectPeerGroupsForColumn(classId: creationClassId ?? 0, columnId: columnId)
                 },
@@ -118,11 +188,34 @@ struct WebSubmissionsWorkspaceView: View {
         .sheet(isPresented: $showingPortal) {
             portalSheet
         }
-        .sheet(item: $emailTask) { task in
+        .sheet(item: $emailRequest) { request in
             WebSubmissionLinkEmailSheet(
-                task: task,
-                links: linksByFormInstanceId[task.formInstanceId] ?? []
+                task: request.task,
+                links: linksByFormInstanceId[request.task.formInstanceId] ?? [],
+                snapshot: snapshots[request.task.formInstanceId],
+                tracking: trackingByFormInstanceId[request.task.formInstanceId],
+                initialMode: request.mode,
+                preselectedStudentIds: request.preselectedStudentIds,
+                onDelivered: { deliveredIds in
+                    let updated = WebSubmissionTrackingStore.recordEmailsSent(
+                        formInstanceId: request.task.formInstanceId,
+                        studentIds: deliveredIds
+                    )
+                    trackingByFormInstanceId[request.task.formInstanceId] = updated
+                    manualReminderTasks.removeAll { $0.formInstanceId == request.task.formInstanceId }
+                }
             )
+        }
+        .sheet(item: $compactDetailTask) { task in
+            NavigationStack {
+                detailPane(for: task)
+                    .padding(16)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Cerrar") { compactDetailTask = nil }
+                        }
+                    }
+            }
         }
         #if os(macOS)
         .sheet(item: $peerTask) { task in
@@ -271,50 +364,25 @@ struct WebSubmissionsWorkspaceView: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            #if !os(macOS)
+            Text("Las tareas publicadas aquí se gestionan en este iPad; las notas importadas viajan por Sync LAN.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            #endif
         }
     }
 
     private var creationControls: some View {
         HStack(spacing: 12) {
-            Picker("Grupo para la nueva tarea", selection: Binding(
-                get: { creationClassId ?? bridge.classes.first?.id ?? 0 },
-                set: { creationClassId = $0 }
-            )) {
-                ForEach(bridge.classes, id: \.id) { schoolClass in
-                    Text(schoolClass.name).tag(schoolClass.id)
-                }
-            }
-            .pickerStyle(.menu)
-
-            if detailsLoading && manifests.isEmpty && !tasks.isEmpty {
-                Button {} label: {
-                    Label("Preparando importación…", systemImage: "tray.and.arrow.down")
-                }
-                .buttonStyle(.bordered)
-                .disabled(true)
-            } else if !tasks.isEmpty || !manifests.isEmpty {
-                WebSubmissionBatchImportButton(
-                    taskInfoByFormInstanceId: Dictionary(uniqueKeysWithValues: tasks.map { ($0.formInstanceId, $0) }),
-                    manifestsByFormInstanceId: manifests,
-                    manifestJSONByFormInstanceId: manifestJSONByFormInstanceId,
-                    service: WebSubmissionImportService(
-                        resolver: WebSubmissionSnapshotResolver(snapshots: snapshots)
-                    ),
-                    rosterByFormInstanceId: snapshots.mapValues(\.roster),
-                    isImporting: importing,
-                    onConfirm: { decisions in
-                        Task { await confirmImport(decisions) }
-                    }
-                )
-                .buttonStyle(.bordered)
-                .disabled(importing || detailsLoading || manifests.isEmpty)
-            }
-
             if hasInboxTasks {
                 Button {
-                    Task { await collectFromInbox() }
+                    Task {
+                        await collectFromInbox()
+                        await processDueReminders()
+                    }
                 } label: {
-                    Label(collecting ? "Comprobando…" : "Comprobar respuestas nuevas", systemImage: "arrow.clockwise")
+                    Label(collecting ? "Comprobando…" : "Comprobar", systemImage: "arrow.clockwise")
                 }
                 .buttonStyle(.bordered)
                 .disabled(collecting || importing || detailsLoading)
@@ -329,14 +397,204 @@ struct WebSubmissionsWorkspaceView: View {
             .disabled(creationClassId == nil || loading)
 
             Button {
+                if let matchedClass = bridge.classes.first(where: { $0.name == selectedGroupFilter }) {
+                    creationClassId = matchedClass.id
+                } else if creationClassId == nil {
+                    creationClassId = bridge.selectedStudentsClassId ?? bridge.classes.first?.id
+                }
                 publishResult = nil
+                pendingReminderSchedule = nil
                 showingPublish = true
             } label: {
                 Label("Nueva tarea web", systemImage: "plus.circle.fill")
             }
             .buttonStyle(.borderedProminent)
-            .disabled(creationClassId == nil || loading)
+            .disabled(bridge.classes.isEmpty || loading)
+
+            Menu {
+                Button {
+                    showingManualImportPicker = true
+                } label: {
+                    Label("Importar lote manual (.mgsub)…", systemImage: "tray.and.arrow.down")
+                }
+                .disabled(importing || detailsLoading || manifests.isEmpty)
+
+                #if os(macOS)
+                Divider()
+                Button {
+                    selectionMode.toggle()
+                    if !selectionMode { selectedTaskIDs.removeAll() }
+                } label: {
+                    Label(selectionMode ? "Salir de selección" : "Seleccionar tareas", systemImage: "checklist")
+                }
+                .disabled(loading || bulkProcessing)
+                #endif
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 16))
+            }
+            .menuStyle(.borderlessButton)
+            .help("Más opciones")
         }
+    }
+
+    @ViewBuilder
+    private var reminderBanner: some View {
+        if let reminderNotice {
+            HStack(spacing: 10) {
+                Image(systemName: "bell.badge.fill")
+                    .foregroundStyle(.indigo)
+                Text(reminderNotice)
+                    .font(.callout)
+                Spacer(minLength: 8)
+                Button("Ocultar") { self.reminderNotice = nil }
+                    .buttonStyle(.borderless)
+                    .font(.caption.weight(.semibold))
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.indigo.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+
+        if let firstDue = manualReminderTasks.first {
+            let pendingCount = max(0, firstDue.totalStudents - firstDue.submittedStudentCount)
+            HStack(spacing: 12) {
+                Image(systemName: "bell.badge.fill")
+                    .foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Recordatorio listo · \(firstDue.title)")
+                        .font(.callout.weight(.semibold))
+                    Text(
+                        manualReminderTasks.count > 1
+                            ? "\(pendingCount) alumnos pendientes (y \(manualReminderTasks.count - 1) tarea más)."
+                            : "\(pendingCount) alumnos pendientes antes del cierre."
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Button("Enviar recordatorio") {
+                    Task {
+                        selectedDetailTaskId = firstDue.formInstanceId
+                        await loadLinksAndTracking(for: firstDue)
+                        let submitted = Set(snapshots[firstDue.formInstanceId]?.submissionsByStudentId.keys.map { $0 } ?? [])
+                        let pendingIds = Set((linksByFormInstanceId[firstDue.formInstanceId] ?? []).filter { $0.hasEmail && !submitted.contains($0.studentId) }.map(\.studentId))
+                        emailRequest = WebEmailSheetRequest(task: firstDue, mode: .reminder, preselectedStudentIds: pendingIds)
+                    }
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    @ViewBuilder
+    private var masterDetailContent: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 20) {
+                VStack(alignment: .leading, spacing: 12) {
+                    compactFilters
+                    taskListScrollable(isWide: true)
+                }
+                .frame(minWidth: 280, idealWidth: 330, maxWidth: 380, maxHeight: .infinity, alignment: .topLeading)
+
+                detailArea
+                    .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            .frame(minWidth: 760, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            VStack(alignment: .leading, spacing: 16) {
+                filters
+                taskListScrollable(isWide: false)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private var compactFilters: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                statusPicker
+                groupPicker
+            }
+            searchField
+                .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private var detailArea: some View {
+        if let task = selectedDetailTask {
+            detailPane(for: task)
+        } else if loading && tasks.isEmpty {
+            ProgressView("Cargando tareas…")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: "checklist")
+                    .font(.system(size: 32))
+                    .foregroundStyle(.secondary)
+                Text("Selecciona una tarea")
+                    .font(.headline)
+                Text("Aquí verás quién ha recibido el enlace, quién lo abrió y cuándo entregó cada alumno.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(32)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+    }
+
+    private func detailPane(for task: WebSubmissionTaskInfo) -> some View {
+        WebSubmissionTaskDetailPane(
+            task: task,
+            snapshot: snapshots[task.formInstanceId],
+            links: linksByFormInstanceId[task.formInstanceId] ?? [],
+            tracking: trackingByFormInstanceId[task.formInstanceId] ?? WebTaskTrackingState(),
+            isLoadingLinks: loadingLinksTaskId == task.formInstanceId,
+            isCollecting: collecting,
+            isBusy: revoking || bulkProcessing,
+            hasInbox: WebSubmissionInbox.readToken(formInstanceId: task.formInstanceId) != nil,
+            onCollect: {
+                Task { await collectFromInbox() }
+            },
+            onSendEmails: { mode, preselectedIds in
+                Task {
+                    await loadLinksAndTracking(for: task)
+                    emailRequest = WebEmailSheetRequest(task: task, mode: mode, preselectedStudentIds: preselectedIds)
+                }
+            },
+            onUpdateReminder: { schedule in
+                let updated = WebSubmissionTrackingStore.updateReminder(formInstanceId: task.formInstanceId, schedule: schedule)
+                trackingByFormInstanceId[task.formInstanceId] = updated
+                if !schedule.enabled {
+                    manualReminderTasks.removeAll { $0.formInstanceId == task.formInstanceId }
+                }
+            },
+            onOpenPassport: { passportTask = task },
+            onOpenPeer: { peerTask = task },
+            onRevealFolder: {
+                #if os(macOS)
+                revealFiles(for: task)
+                #endif
+            },
+            onCopyAllLinks: {
+                copyLinks(for: task)
+            },
+            onArchive: {
+                Task { await performDirectArchive(task) }
+            },
+            onRestore: {
+                Task { await restore([task]) }
+            },
+            onRevoke: {
+                taskToRevoke = task
+            }
+        )
     }
 
     private var filters: some View {
@@ -482,7 +740,7 @@ struct WebSubmissionsWorkspaceView: View {
     }
 
     @ViewBuilder
-    private var taskList: some View {
+    private func taskListScrollable(isWide: Bool) -> some View {
         let visibleTasks = filteredTasks
         if loading && tasks.isEmpty {
             ProgressView("Cargando tareas…")
@@ -505,76 +763,100 @@ struct WebSubmissionsWorkspaceView: View {
             .padding(24)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         } else {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                ForEach(visibleTasks) { task in
-                    taskRow(task)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(visibleTasks) { task in
+                        taskRow(task, isWide: isWide)
+                    }
                 }
             }
         }
     }
 
-    private func taskRow(_ task: WebSubmissionTaskInfo) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                if selectionMode {
-                    Button {
-                        toggleSelection(for: task)
-                    } label: {
-                        Image(systemName: selectedTaskIDs.contains(task.id) ? "checkmark.circle.fill" : "circle")
-                            .font(.title3)
-                            .foregroundStyle(selectedTaskIDs.contains(task.id) ? Color.accentColor : Color.secondary)
-                    }
-                    .buttonStyle(.borderless)
-                    .accessibilityLabel(selectedTaskIDs.contains(task.id) ? "Quitar selección" : "Seleccionar tarea")
-                }
+    private func taskRow(_ task: WebSubmissionTaskInfo, isWide: Bool) -> some View {
+        let selected = selectedDetailTaskId == task.formInstanceId
+        let reminderEnabled = trackingByFormInstanceId[task.formInstanceId]?.reminder?.enabled == true
+        let total = task.totalStudents
+        let submitted = task.submittedStudentCount
 
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text(task.title)
-                            .font(.headline)
-                        if task.isPassport {
-                            Text("Pasaporte")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.indigo)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 2)
-                                .background(.indigo.opacity(0.12), in: Capsule())
+        return HStack(alignment: .top, spacing: 10) {
+            if selectionMode {
+                Button {
+                    toggleSelection(for: task)
+                } label: {
+                    Image(systemName: selectedTaskIDs.contains(task.id) ? "checkmark.circle.fill" : "circle")
+                        .font(.title3)
+                        .foregroundStyle(selectedTaskIDs.contains(task.id) ? Color.accentColor : Color.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(selectedTaskIDs.contains(task.id) ? "Quitar selección" : "Seleccionar tarea")
+            }
+
+            Button {
+                selectedDetailTaskId = task.formInstanceId
+                if !isWide {
+                    compactDetailTask = task
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(task.title)
+                                .font(.headline)
+                                .foregroundStyle(.primary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            Text("\(task.groupName) · \(task.columnTitle)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
+                        Spacer(minLength: 4)
+                        if reminderEnabled && task.status == .active && !task.isArchived {
+                            Image(systemName: "bell.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.indigo)
+                                .help("Recordatorio programado")
+                        }
+                        statusBadge(task)
                     }
-                    Text("\(task.groupName) · \(task.columnTitle)")
-                        .font(.callout)
+
+                    if total > 0 {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ProgressView(value: min(1.0, Double(submitted) / Double(total)))
+                                .tint(submitted >= total ? .green : .accentColor)
+                            HStack(spacing: 8) {
+                                Text("\(submitted)/\(total) entregadas")
+                                Spacer(minLength: 4)
+                                Text(expiryText(task))
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            Label("\(task.importedCount) importadas", systemImage: "tray.full")
+                            Spacer(minLength: 4)
+                            Label(expiryText(task), systemImage: "calendar")
+                        }
+                        .font(.caption)
                         .foregroundStyle(.secondary)
-                    if task.instrumentOutdated {
-                        Label("Sin instrumento: vuelve a publicar", systemImage: "exclamationmark.triangle.fill")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.orange)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.orange.opacity(0.12), in: Capsule())
-                            .help(WebSubmissionTaskInfo.outdatedInstrumentMessage)
-                            .accessibilityLabel(WebSubmissionTaskInfo.outdatedInstrumentMessage)
                     }
                 }
-
-                Spacer(minLength: 8)
-                statusBadge(task)
+                .contentShape(Rectangle())
             }
-
-            HStack(alignment: .firstTextBaseline, spacing: 16) {
-                Label(expiryText(task), systemImage: "calendar")
-                Label("\(task.importedCount) importadas", systemImage: "tray.full")
-                if let last = task.lastImportedAtEpochMs {
-                    Text("Última: \(shortDate(last))")
-                }
-                Spacer(minLength: 0)
-                taskActions(task)
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .buttonStyle(.plain)
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(
+            selected && isWide ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(selected && isWide ? Color.accentColor.opacity(0.45) : .clear, lineWidth: 1.5)
+        }
     }
 
     private func statusBadge(_ task: WebSubmissionTaskInfo) -> some View {
@@ -588,71 +870,6 @@ struct WebSubmissionsWorkspaceView: View {
             .padding(.horizontal, 9)
             .padding(.vertical, 5)
             .background(.secondary.opacity(0.12), in: Capsule())
-    }
-
-    @ViewBuilder
-    private func taskActions(_ task: WebSubmissionTaskInfo) -> some View {
-        #if os(macOS)
-        HStack(spacing: 8) {
-            if task.isPassport {
-                Button {
-                    passportTask = task
-                } label: {
-                    Label("Ver pasaporte", systemImage: "book.closed")
-                }
-                .buttonStyle(.borderless)
-                .disabled(revoking || bulkProcessing)
-            }
-
-            if task.mode == "peer" {
-                Button {
-                    peerTask = task
-                } label: {
-                    Label("Ver coevaluación", systemImage: "person.2")
-                }
-                .buttonStyle(.borderless)
-                .disabled(revoking || bulkProcessing)
-            }
-
-            if task.status == .active && !task.isArchived {
-                Button {
-                    Task {
-                        await loadLinks(for: task)
-                        emailTask = task
-                    }
-                } label: {
-                    Label("Enviar enlaces", systemImage: "envelope")
-                }
-                .buttonStyle(.borderless)
-                .disabled(revoking || bulkProcessing)
-            }
-
-            Menu {
-                Button("Abrir carpeta") { revealFiles(for: task) }
-                Button("Copiar enlaces") { copyLinks(for: task) }
-                if task.status == .active && !task.isArchived {
-                    Divider()
-                    Button("Revocar tarea", role: .destructive) {
-                        taskToRevoke = task
-                    }
-                }
-                if task.isArchived {
-                    Divider()
-                    Button("Restaurar en la bandeja") {
-                        Task { await restore([task]) }
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .imageScale(.medium)
-            }
-            .menuStyle(.borderlessButton)
-            .help("Más acciones")
-            .disabled(revoking || bulkProcessing)
-        }
-        #else
-        EmptyView()
-        #endif
     }
 
     private var filteredTasks: [WebSubmissionTaskInfo] {
@@ -681,6 +898,14 @@ struct WebSubmissionsWorkspaceView: View {
     /// Primero la lista (pocas consultas) y se pinta; después, por detrás, el detalle
     /// de cada tarea, que solo hace falta para importar. Si llega otra recarga
     /// mientras tanto, esta se descarta.
+    private var selectedDetailTask: WebSubmissionTaskInfo? {
+        if let selectedDetailTaskId,
+           let match = filteredTasks.first(where: { $0.formInstanceId == selectedDetailTaskId }) {
+            return match
+        }
+        return filteredTasks.first
+    }
+
     private func reload() async {
         reloadGeneration += 1
         let generation = reloadGeneration
@@ -691,6 +916,16 @@ struct WebSubmissionsWorkspaceView: View {
         guard generation == reloadGeneration else { return }
         tasks = loadedTasks
         selectedTaskIDs.formIntersection(Set(tasks.map(\.id)))
+        if selectedDetailTaskId == nil || !tasks.contains(where: { $0.formInstanceId == selectedDetailTaskId }) {
+            selectedDetailTaskId = filteredTasks.first?.formInstanceId ?? tasks.first?.formInstanceId
+        }
+        let loadedTracking = await Task.detached(priority: .userInitiated) {
+            Dictionary(uniqueKeysWithValues: loadedTasks.map {
+                ($0.formInstanceId, WebSubmissionTrackingStore.load(formInstanceId: $0.formInstanceId))
+            })
+        }.value
+        guard generation == reloadGeneration else { return }
+        trackingByFormInstanceId = loadedTracking
         loading = false
 
         detailsLoading = true
@@ -720,33 +955,44 @@ struct WebSubmissionsWorkspaceView: View {
         snapshots = loadedSnapshots
         manifests = loadedManifests
         manifestJSONByFormInstanceId = loadedManifestJSON
-        // Los enlaces se vuelven a leer al abrir el correo de cada tarea.
+        // Los enlaces se vuelven a leer al seleccionar la tarea o abrir el correo.
         linksByFormInstanceId = [:]
+        if let active = selectedDetailTask {
+            await loadLinksAndTracking(for: active)
+        }
     }
 
-    /// Lee el archivo de enlaces de una tarea (en Documentos, que puede estar en
-    /// iCloud) fuera del hilo de la pantalla, justo antes de abrir su correo.
-    private func loadLinks(for task: WebSubmissionTaskInfo) async {
+    /// Lee los enlaces privados y el seguimiento local de una tarea fuera del hilo de UI.
+    private func loadLinksAndTracking(for task: WebSubmissionTaskInfo) async {
         let formInstanceId = task.formInstanceId
-        if linksByFormInstanceId[formInstanceId] != nil { return }
+        if linksByFormInstanceId[formInstanceId] != nil && trackingByFormInstanceId[formInstanceId] != nil {
+            return
+        }
+        loadingLinksTaskId = formInstanceId
+        defer { if loadingLinksTaskId == formInstanceId { loadingLinksTaskId = nil } }
+
         let snapshot: WebSubmissionSnapshot?
         if let cached = snapshots[formInstanceId] {
             snapshot = cached
         } else {
             snapshot = await bridge.loadWebSubmissionSnapshot(formInstanceId: formInstanceId)
+            if let snapshot { snapshots[formInstanceId] = snapshot }
         }
         guard let snapshot else { return }
         let students = bridge.allStudents
-        let links = await PerfLog.measure("Entregas web: enlaces") {
+        let loaded = await PerfLog.measure("Entregas web: enlaces") {
             await Task.detached(priority: .userInitiated) {
-                WebSubmissionPrivateLinksStore.readLinks(
+                let links = WebSubmissionPrivateLinksStore.readLinks(
                     formInstanceId: formInstanceId,
                     snapshot: snapshot,
                     students: students
                 )
+                let tracking = WebSubmissionTrackingStore.load(formInstanceId: formInstanceId)
+                return (links, tracking)
             }.value
         }
-        linksByFormInstanceId[formInstanceId] = links
+        linksByFormInstanceId[formInstanceId] = loaded.0
+        trackingByFormInstanceId[formInstanceId] = loaded.1
     }
 
     private func reloadCreationInstruments() async {
@@ -773,7 +1019,7 @@ struct WebSubmissionsWorkspaceView: View {
         publishing = true
         defer { publishing = false }
         do {
-            publishResult = try await bridge.publishWebForm(
+            let published = try await bridge.publishWebForm(
                 classId: classId,
                 columnId: columnId,
                 baseURL: url,
@@ -785,6 +1031,15 @@ struct WebSubmissionsWorkspaceView: View {
                 peerPick: peer.peerPick,
                 includeSelf: peer.includeSelf
             )
+            if let schedule = pendingReminderSchedule {
+                let updated = WebSubmissionTrackingStore.updateReminder(
+                    formInstanceId: published.formInstanceId,
+                    schedule: schedule
+                )
+                trackingByFormInstanceId[published.formInstanceId] = updated
+            }
+            publishResult = published
+            selectedDetailTaskId = published.formInstanceId
             await reload()
             await reloadCreationInstruments()
         } catch {
@@ -826,9 +1081,18 @@ struct WebSubmissionsWorkspaceView: View {
         var motivos: [String] = []
         var fallo: String?
         for (task, token) in pendientes {
-            guard manifests[task.formInstanceId] != nil else { continue }
+            guard let snapshot = snapshots[task.formInstanceId],
+                  manifests[task.formInstanceId] != nil else { continue }
             do {
-                let recogidas = try await client.collect(formInstanceId: task.formInstanceId, readToken: token)
+                let collected = try await client.collectWithOpens(formInstanceId: task.formInstanceId, readToken: token)
+                let updatedTracking = WebSubmissionTrackingStore.mergeServerOpens(
+                    formInstanceId: task.formInstanceId,
+                    opensByAlias: collected.opensByAlias,
+                    studentIdByAlias: snapshot.studentIdByAlias
+                )
+                trackingByFormInstanceId[task.formInstanceId] = updatedTracking
+
+                let recogidas = collected.entries
                 guard !recogidas.isEmpty else { continue }
                 let vista = WebSubmissionImportService(resolver: WebSubmissionSnapshotResolver(snapshots: snapshots))
                     .preview(
@@ -873,6 +1137,114 @@ struct WebSubmissionsWorkspaceView: View {
         importSummary = partes.joined(separator: " · ")
         if importadas > 0 || !motivos.isEmpty { await reload() }
         return nil
+    }
+
+    private func processDueReminders() async {
+        let due = WebSubmissionReminderScheduler.dueTasks(
+            tasks: tasks,
+            trackingByFormId: trackingByFormInstanceId
+        )
+        guard !due.isEmpty else {
+            manualReminderTasks = []
+            return
+        }
+
+        var manualQueue: [WebSubmissionTaskInfo] = []
+        var sentSummary: [String] = []
+
+        for task in due {
+            await loadLinksAndTracking(for: task)
+            let links = linksByFormInstanceId[task.formInstanceId] ?? []
+            let submittedIds = Set(snapshots[task.formInstanceId]?.submissionsByStudentId.keys.map { $0 } ?? [])
+            let pendingLinks = links.filter { !submittedIds.contains($0.studentId) }
+            guard !pendingLinks.isEmpty else { continue }
+
+            let schedule = trackingByFormInstanceId[task.formInstanceId]?.reminder
+            #if os(macOS)
+            if schedule?.autoSendViaMail == true {
+                let plan = WebSubmissionBulkMailPlanner.plan(
+                    taskTitle: task.title,
+                    links: pendingLinks,
+                    subject: "Recordatorio · \(task.title)",
+                    bodyTemplate: WebSubmissionMailTemplate.reminderBody,
+                    deadline: WebSubmissionMailTemplate.formattedDeadline(expiresAtEpochMs: task.expiresAtEpochMs)
+                )
+                if !plan.isEmpty {
+                    let result = await WebSubmissionBulkMailer.deliver(plan: plan, delivery: .send)
+                    if !result.deliveredStudentIds.isEmpty {
+                        trackingByFormInstanceId[task.formInstanceId] = WebSubmissionTrackingStore.recordEmailsSent(
+                            formInstanceId: task.formInstanceId,
+                            studentIds: result.deliveredStudentIds
+                        )
+                    }
+                    if result.permissionDenied || !result.failures.isEmpty {
+                        let reason = result.permissionDenied ? "Sin permiso de automatización en Mail" : "Algunos correos fallaron"
+                        trackingByFormInstanceId[task.formInstanceId] = WebSubmissionTrackingStore.recordAutoReminderAttempt(
+                            formInstanceId: task.formInstanceId,
+                            sentCount: result.deliveredCount,
+                            error: reason
+                        )
+                        manualQueue.append(task)
+                    } else {
+                        trackingByFormInstanceId[task.formInstanceId] = WebSubmissionTrackingStore.recordAutoReminderAttempt(
+                            formInstanceId: task.formInstanceId,
+                            sentCount: result.deliveredCount,
+                            error: nil
+                        )
+                        sentSummary.append("«\(task.title)» (\(result.deliveredCount))")
+                    }
+                } else {
+                    manualQueue.append(task)
+                }
+            } else {
+                manualQueue.append(task)
+            }
+            #else
+            manualQueue.append(task)
+            #endif
+        }
+
+        manualReminderTasks = manualQueue
+        if !sentSummary.isEmpty {
+            reminderNotice = "Recordatorios enviados automáticamente: \(sentSummary.joined(separator: ", "))."
+        }
+    }
+
+    private func handleManualImportFiles(_ resultado: Result<[URL], Error>) {
+        switch resultado {
+        case .failure(let error):
+            errorMessage = error.localizedDescription
+        case .success(let urls):
+            var ficheros: [(name: String, data: Data)] = []
+            for url in urls {
+                let accediendo = url.startAccessingSecurityScopedResource()
+                defer { if accediendo { url.stopAccessingSecurityScopedResource() } }
+                guard let datos = try? Data(contentsOf: url) else { continue }
+                ficheros.append((name: url.lastPathComponent, data: datos))
+            }
+            guard !ficheros.isEmpty else {
+                errorMessage = "No se pudo leer ninguno de los ficheros elegidos."
+                return
+            }
+            let service = WebSubmissionImportService(resolver: WebSubmissionSnapshotResolver(snapshots: snapshots))
+            manualImportPreview = service.preview(
+                files: ficheros,
+                manifests: manifests,
+                manifestJSONByFormInstanceId: manifestJSONByFormInstanceId
+            )
+        }
+    }
+
+    private func performDirectArchive(_ task: WebSubmissionTaskInfo) async {
+        bulkProcessing = true
+        defer { bulkProcessing = false }
+        do {
+            try await bridge.archiveWebForms(formInstanceIds: [task.formInstanceId])
+            importSummary = "Tarea «\(task.title)» archivada en la bandeja."
+            await reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
     }
 
     private func revoke(_ task: WebSubmissionTaskInfo) async {
@@ -979,12 +1351,6 @@ struct WebSubmissionsWorkspaceView: View {
             : "Hasta \(date.formatted(date: .abbreviated, time: .omitted))"
     }
 
-    private func shortDate(_ epochMs: Int64) -> String {
-        Date(timeIntervalSince1970: Double(epochMs) / 1000)
-            .formatted(date: .abbreviated, time: .shortened)
-    }
-
-    #if os(macOS)
     private func folderURL(for task: WebSubmissionTaskInfo) -> URL? {
         guard let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else {
             return nil
@@ -992,11 +1358,6 @@ struct WebSubmissionsWorkspaceView: View {
         return documents
             .appendingPathComponent("EntregasWeb", isDirectory: true)
             .appendingPathComponent(task.formInstanceId, isDirectory: true)
-    }
-
-    private func revealFiles(for task: WebSubmissionTaskInfo) {
-        guard let folder = folderURL(for: task) else { return }
-        NSWorkspace.shared.activateFileViewerSelecting([folder])
     }
 
     private func copyLinks(for task: WebSubmissionTaskInfo) {
@@ -1008,9 +1369,19 @@ struct WebSubmissionsWorkspaceView: View {
             errorMessage = "Todavía no se encuentra la hoja de enlaces de esta tarea."
             return
         }
+        #if os(macOS)
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
+        #elseif canImport(UIKit)
+        UIPasteboard.general.string = text
+        #endif
         importSummary = "Se han copiado los enlaces de «\(task.title)»."
+    }
+
+    #if os(macOS)
+    private func revealFiles(for task: WebSubmissionTaskInfo) {
+        guard let folder = folderURL(for: task) else { return }
+        NSWorkspace.shared.activateFileViewerSelecting([folder])
     }
     #endif
 }

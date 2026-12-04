@@ -1221,7 +1221,9 @@ struct IOSWorkspaceContent: View {
             )
             .kmpBridgeEnvironment(bridge)
         case .webSubmissions:
-            WebSubmissionsIPadInfoView()
+            WebSubmissionsWorkspaceView()
+                .padding(24)
+                .kmpBridgeEnvironment(bridge)
         case .library:
             LibraryWorkspaceView(
                 selectedClassId: $selectionStore.selectedClassId,

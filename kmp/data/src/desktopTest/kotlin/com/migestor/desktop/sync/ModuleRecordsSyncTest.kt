@@ -199,4 +199,79 @@ class ModuleRecordsSyncTest {
         ModuleRecordsSync(ipad, "ipad").applyAll(listOf(delete))
         assertNull(ipad.plannerWeekPlanRepository.getPlan(classId, 2026, 43))
     }
+
+    @Test
+    fun formulariosWebYEntregasSincronizanEntreMacEIpadSinPerderAliasNiLedger() = runTest {
+        val mac = newContainer()
+        val (classId, studentId) = seed(mac)
+        mac.notebookConfigRepository.saveColumn(
+            classId,
+            com.migestor.shared.domain.NotebookColumnDefinition(
+                id = "col-auto",
+                title = "Autoevaluación",
+                type = com.migestor.shared.domain.NotebookColumnType.NUMERIC,
+            ),
+        )
+        val now = 10_000L
+        mac.webSubmissionsRepository.saveFormInstance(
+            com.migestor.shared.repository.WebFormInstance(
+                formInstanceId = "form-1",
+                classId = classId,
+                columnId = "col-auto",
+                templateId = null,
+                title = "Auto SA 1",
+                recipientPublicKey = "x25519:pub",
+                privateKeyRef = "llavero://entregas-web/form-1",
+                publisherPublicKey = "ed25519:pub",
+                expiresAtEpochMs = 90_000L,
+                revoked = false,
+                archived = false,
+                manifestJson = "{\"formInstanceId\":\"form-1\"}",
+                mode = "self",
+                createdAtEpochMs = now,
+                updatedAtEpochMs = now,
+            ),
+        )
+        mac.webSubmissionsRepository.saveAliases(
+            "form-1",
+            listOf(com.migestor.shared.repository.WebAliasEntry("alias-1", studentId, now)),
+        )
+        mac.webSubmissionsRepository.recordLedgerEntry(
+            com.migestor.shared.repository.WebLedgerEntry(
+                submissionId = "sub-1",
+                formInstanceId = "form-1",
+                alias = "alias-1",
+                studentId = studentId,
+                status = "IMPORTED",
+                rejectReason = null,
+                answerCount = 3,
+                clientSubmittedAtEpochMs = 11_000L,
+                importedAtEpochMs = 12_000L,
+            ),
+        )
+
+        val changes = ModuleRecordsSync(mac, "mac").collect(0L).changes
+            .filter { it.entity == ModuleRecordsSync.WEB_FORM_BUNDLE }
+        assertEquals(1, changes.size)
+
+        val ipad = newContainer()
+        val (ipadClassId, ipadStudentId) = seed(ipad)
+        ipad.notebookConfigRepository.saveColumn(
+            ipadClassId,
+            com.migestor.shared.domain.NotebookColumnDefinition(
+                id = "col-auto",
+                title = "Autoevaluación",
+                type = com.migestor.shared.domain.NotebookColumnType.NUMERIC,
+            ),
+        )
+
+        val ack = ModuleRecordsSync(ipad, "ipad").applyAll(changes)
+        assertEquals(0, ack.failed)
+        val synced = ipad.webSubmissionsRepository.getFormInstance("form-1")
+        assertNotNull(synced)
+        assertEquals("Auto SA 1", synced.title)
+        assertEquals(listOf("alias-1"), ipad.webSubmissionsRepository.listAliases("form-1").map { it.alias })
+        assertEquals(ipadStudentId, ipad.webSubmissionsRepository.listAliases("form-1").single().studentId)
+        assertEquals(11_000L, ipad.webSubmissionsRepository.listLedgerForForm("form-1").single().clientSubmittedAtEpochMs)
+    }
 }

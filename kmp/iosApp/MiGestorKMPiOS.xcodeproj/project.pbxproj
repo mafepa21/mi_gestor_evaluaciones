@@ -364,6 +364,7 @@
 		56941D23D5A126DEAF18FE87 /* WebPortalTournamentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C5BDF260D45EF7BC6C8C33 /* WebPortalTournamentsTests.swift */; };
 		56AC9CE1CBF37A30F9BCA8DA /* PlannerSessionDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E409AC49E4C2F349EEC469ED /* PlannerSessionDetailSheet.swift */; };
 		56B948961FB1B6041C2051DE /* TournamentPlanEstimatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D519FB48543599E5BCF1E317 /* TournamentPlanEstimatorTests.swift */; };
+		56CB34DD42933564AFC26F48 /* WebSubmissionLanSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0740BF9CCC7C53BCB721CBD /* WebSubmissionLanSync.swift */; };
 		56CECBBAFBCC4A8C23E1265A /* TournamentLivePublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C61F9B6EB61382B5DAE59E /* TournamentLivePublisher.swift */; };
 		57013DCF714A77AEBF606AA2 /* WebPortalTournaments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C12513DBFCD6438AC53BD51 /* WebPortalTournaments.swift */; };
 		575F872AB42351EA1601BB72 /* KmpBridge+ContextualAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44BE29B25A1BD3726E186BDF /* KmpBridge+ContextualAI.swift */; };
@@ -993,6 +994,7 @@
 		E87B821CC8CE67E56C40621C /* EvaluationSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8AD3A2E943A41407A974460 /* EvaluationSettingsView.swift */; };
 		E8A798B8A71BF860EBB277B7 /* PlannerWorkspaceViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 282FEB62319DAF8B963180EB /* PlannerWorkspaceViewModel.swift */; };
 		E8AE4881FFB88C106A37924D /* PlannerSummaryDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1867CC94618A27E645618888 /* PlannerSummaryDashboard.swift */; };
+		E8D4A568904F800A909E873A /* WebSubmissionLanSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0740BF9CCC7C53BCB721CBD /* WebSubmissionLanSync.swift */; };
 		E9032AE57114FF9AB7D4C082 /* MiGestorKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 9B37D82D4C30174CBD843E47 /* MiGestorKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		E91BC30FA503B45C071F768F /* NotebookPhysicalTestColumns.swift in Sources */ = {isa = PBXBuildFile; fileRef = 219B0EF950D696ED946A4368 /* NotebookPhysicalTestColumns.swift */; };
 		E926AEB161E805EBA9172E00 /* NotebookPhysicalCapturePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C3F75F504027B8A526359E9 /* NotebookPhysicalCapturePanel.swift */; };
@@ -1589,6 +1591,7 @@
 		AEDFA4E9C6FE2D6737FE3983 /* SdaTournamentSupportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SdaTournamentSupportTests.swift; sourceTree = "<group>"; };
 		AEEB5AEB802B224689F0882B /* NotebookModuleOrganization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookModuleOrganization.swift; sourceTree = "<group>"; };
 		AF82345E1A34DF613A018608 /* WebSubmissionImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSubmissionImportTests.swift; sourceTree = "<group>"; };
+		B0740BF9CCC7C53BCB721CBD /* WebSubmissionLanSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSubmissionLanSync.swift; sourceTree = "<group>"; };
 		B0746E64BBDE5A93E303F823 /* LearningSituationsComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningSituationsComponents.swift; sourceTree = "<group>"; };
 		B0807C62AFA54EB7276D768B /* AssessmentCriteriaDisclosureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssessmentCriteriaDisclosureView.swift; sourceTree = "<group>"; };
 		B08243F19E14DB7BCAC9CADA /* AttendanceMatrixStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceMatrixStatsTests.swift; sourceTree = "<group>"; };
@@ -2144,6 +2147,7 @@
 				FC5FA13C4442E3CA84D9767F /* WebSubmissionImportService.swift */,
 				19FA9C3E34A9BAD4C5C9A446 /* WebSubmissionImportSheet.swift */,
 				7682BF9F312DD4F38A85EC00 /* WebSubmissionInbox.swift */,
+				B0740BF9CCC7C53BCB721CBD /* WebSubmissionLanSync.swift */,
 				CB79EE8F7050ABE5BF09C0BD /* WebSubmissionLinkEmailSheet.swift */,
 				B34A65A8DB96C57F13E8E8DC /* WebSubmissionPublisher.swift */,
 				C520758F3BD01731CA8DD507 /* WebSubmissionPublishSheet.swift */,
@@ -2567,28 +2571,28 @@
 			path = App;
 			sourceTree = "<group>";
 		};
-		"TEMP_0B36017E-6CD8-4E4C-A25D-10A7E60DE00C" /* .claude */ = {
+		"TEMP_887E873E-06E7-4737-8444-0F884CAEB348" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = .claude;
 			sourceTree = "<group>";
 		};
-		"TEMP_6503DD02-6C71-4DDE-81A9-C68464B2A9C4" /* .claude */ = {
+		"TEMP_DACB686B-9040-42B8-8FF5-DE1696B442F0" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = .claude;
 			sourceTree = "<group>";
 		};
-		"TEMP_A780EE4F-F344-4B15-B87C-752D36F4F47A" /* .claude */ = {
+		"TEMP_E878D4C4-4EEC-40B3-9945-13B3C88F24A1" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = .claude;
 			sourceTree = "<group>";
 		};
-		"TEMP_E927D386-321F-4743-8DAB-31B9B35FFC73" /* .claude */ = {
+		"TEMP_EDCEDABF-0945-4E09-8F33-76B0BA9D381D" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -3415,6 +3419,7 @@
 				DA0078ED4C00E4C02E0A1A3A /* WebSubmissionImportService.swift in Sources */,
 				89F1C57F29E312B15799BEBB /* WebSubmissionImportSheet.swift in Sources */,
 				CB3BE3F89786EA2DB04FB206 /* WebSubmissionInbox.swift in Sources */,
+				E8D4A568904F800A909E873A /* WebSubmissionLanSync.swift in Sources */,
 				96D392BD979115709F2490D6 /* WebSubmissionLinkEmailSheet.swift in Sources */,
 				A88ABCF5BD370BC94DFEC7D3 /* WebSubmissionPublishSheet.swift in Sources */,
 				399D1F96EFE8309BFFFEC681 /* WebSubmissionPublisher.swift in Sources */,
@@ -3930,6 +3935,7 @@
 				E60B02BF707D04C4315D1A43 /* WebSubmissionImportService.swift in Sources */,
 				63782CDFBA5AA2E6E0BA6048 /* WebSubmissionImportSheet.swift in Sources */,
 				81B205363043B3805D0D255E /* WebSubmissionInbox.swift in Sources */,
+				56CB34DD42933564AFC26F48 /* WebSubmissionLanSync.swift in Sources */,
 				4169B13E657161078B5CBCE2 /* WebSubmissionLinkEmailSheet.swift in Sources */,
 				3ABA9D7F79176B65A0300DB0 /* WebSubmissionPublishSheet.swift in Sources */,
 				A445816BB678898F7185CE60 /* WebSubmissionPublisher.swift in Sources */,

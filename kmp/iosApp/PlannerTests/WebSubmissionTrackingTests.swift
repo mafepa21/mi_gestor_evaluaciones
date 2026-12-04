@@ -167,4 +167,99 @@ final class WebSubmissionTrackingTests: XCTestCase {
         XCTAssertEqual(open.lastOpenedAtEpochMs, 1_800_000_300_000)
         XCTAssertEqual(open.count, 2)
     }
+
+    func testLanSyncMergeCombinesLinksKeysAndTrackingWithoutDataLoss() {
+        let localTracking = WebTaskTrackingState(
+            students: [
+                "10": WebStudentDeliveryRecord(
+                    sentCount: 1,
+                    firstSentAtEpochMs: 1_000,
+                    lastSentAtEpochMs: 1_000,
+                    firstOpenedAtEpochMs: nil,
+                    lastOpenedAtEpochMs: nil,
+                    openCount: 0
+                )
+            ],
+            reminder: WebReminderSchedule(enabled: true, hoursBeforeExpiry: 24),
+            lastInboxCheckAtEpochMs: 2_000
+        )
+        let remoteTracking = WebTaskTrackingState(
+            students: [
+                "10": WebStudentDeliveryRecord(
+                    sentCount: 2,
+                    firstSentAtEpochMs: 900,
+                    lastSentAtEpochMs: 1_500,
+                    firstOpenedAtEpochMs: 1_600,
+                    lastOpenedAtEpochMs: 1_700,
+                    openCount: 3
+                )
+            ],
+            reminder: WebReminderSchedule(enabled: true, hoursBeforeExpiry: 24, lastAutoReminderSentAtEpochMs: 3_000),
+            lastInboxCheckAtEpochMs: 3_500
+        )
+
+        let local = WebSubmissionAssetsBundle(
+            updatedAtEpochMs: 2_000,
+            accountKey: nil,
+            forms: [
+                "F1": WebSubmissionFormAsset(
+                    enlacesText: "Ana\thttps://entregas.example/#f=F1&a=a1",
+                    tracking: localTracking,
+                    privateKeyBase64: "bG9jYWxLZXk=",
+                    readToken: nil
+                )
+            ]
+        )
+        let remote = WebSubmissionAssetsBundle(
+            updatedAtEpochMs: 3_500,
+            accountKey: "cuenta-maestra",
+            forms: [
+                "F1": WebSubmissionFormAsset(
+                    enlacesText: nil,
+                    tracking: remoteTracking,
+                    privateKeyBase64: nil,
+                    readToken: "lectura-F1"
+                ),
+                "F2": WebSubmissionFormAsset(
+                    enlacesText: "Luis\thttps://entregas.example/#f=F2&a=a2",
+                    tracking: nil,
+                    privateKeyBase64: "ZjJLZXk=",
+                    readToken: "lectura-F2"
+                )
+            ]
+        )
+
+        let outcome = WebSubmissionLanSync.merge(local: local, remote: remote)
+        XCTAssertTrue(outcome.changedLocal)
+        XCTAssertTrue(outcome.changedRemote)
+        XCTAssertEqual(outcome.merged.accountKey, "cuenta-maestra")
+        XCTAssertEqual(outcome.merged.forms["F1"]?.enlacesText, "Ana\thttps://entregas.example/#f=F1&a=a1")
+        XCTAssertEqual(outcome.merged.forms["F1"]?.privateKeyBase64, "bG9jYWxLZXk=")
+        XCTAssertEqual(outcome.merged.forms["F1"]?.readToken, "lectura-F1")
+        XCTAssertEqual(outcome.merged.forms["F1"]?.tracking?.record(for: 10).sentCount, 2)
+        XCTAssertEqual(outcome.merged.forms["F1"]?.tracking?.record(for: 10).firstSentAtEpochMs, 900)
+        XCTAssertEqual(outcome.merged.forms["F1"]?.tracking?.record(for: 10).openCount, 3)
+        XCTAssertEqual(outcome.merged.forms["F1"]?.tracking?.reminder?.lastAutoReminderSentAtEpochMs, 3_000)
+        XCTAssertEqual(outcome.merged.forms["F2"]?.readToken, "lectura-F2")
+    }
+
+    func testLanSyncApplyWritesMissingAssetsToLocalFolder() {
+        let bundle = WebSubmissionAssetsBundle(
+            updatedAtEpochMs: 5_000,
+            accountKey: nil,
+            forms: [
+                "F99": WebSubmissionFormAsset(
+                    enlacesText: "Alumno\thttps://entregas.example/#f=F99&a=aaa",
+                    tracking: WebTaskTrackingState(
+                        students: ["7": WebStudentDeliveryRecord(sentCount: 1, firstSentAtEpochMs: 1_000, lastSentAtEpochMs: 1_000)]
+                    )
+                )
+            ]
+        )
+
+        WebSubmissionLanSync.applyToLocal(bundle, baseFolder: tempFolder)
+        let captured = WebSubmissionLanSync.captureLocal(formInstanceIds: ["F99"], baseFolder: tempFolder)
+        XCTAssertEqual(captured.forms["F99"]?.enlacesText, "Alumno\thttps://entregas.example/#f=F99&a=aaa")
+        XCTAssertEqual(captured.forms["F99"]?.tracking?.record(for: 7).sentCount, 1)
+    }
 }

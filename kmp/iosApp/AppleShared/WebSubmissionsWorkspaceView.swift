@@ -99,15 +99,21 @@ struct WebSubmissionsWorkspaceView: View {
                 creationClassId = bridge.selectedStudentsClassId ?? bridge.classes.first?.id
             }
             await reload()
+            await bridge.syncWebSubmissionsParity()
+            await reload()
             await collectFromInbox()
             await processDueReminders()
-            // Comprueba recordatorios pendientes cada 15 minutos mientras el Mac esté abierto.
+            // Comprueba recordatorios pendientes cada 15 minutos mientras la app esté abierta.
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(900))
                 guard !Task.isCancelled else { break }
                 await collectFromInbox(reportErrors: false)
                 await processDueReminders()
             }
+        }
+        .reloadOnLanSync(.webSubmissions) {
+            _ = await bridge.syncWebSubmissionAssetsIfPaired()
+            await reload()
         }
         .task(id: selectedDetailTaskId) {
             if let task = selectedDetailTask {
@@ -203,6 +209,7 @@ struct WebSubmissionsWorkspaceView: View {
                     )
                     trackingByFormInstanceId[request.task.formInstanceId] = updated
                     manualReminderTasks.removeAll { $0.formInstanceId == request.task.formInstanceId }
+                    Task { _ = await bridge.syncWebSubmissionAssetsIfPaired() }
                 }
             )
         }
@@ -358,15 +365,16 @@ struct WebSubmissionsWorkspaceView: View {
 
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 6) {
+            #if os(macOS)
             Text("Entregas web")
                 .font(.largeTitle.weight(.bold))
             Text("Publica formularios y recoge entregas de todos tus grupos desde una sola bandeja.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            #if !os(macOS)
-            Text("Las tareas publicadas aquí se gestionan en este iPad; las notas importadas viajan por Sync LAN.")
-                .font(.caption)
+            #else
+            Text("Publica formularios, envía enlaces y sigue el estado de cada alumno en tiempo real.")
+                .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             #endif
@@ -378,6 +386,8 @@ struct WebSubmissionsWorkspaceView: View {
             if hasInboxTasks {
                 Button {
                     Task {
+                        await bridge.syncWebSubmissionsParity()
+                        await reload()
                         await collectFromInbox()
                         await processDueReminders()
                     }
@@ -493,35 +503,42 @@ struct WebSubmissionsWorkspaceView: View {
 
     @ViewBuilder
     private var masterDetailContent: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 20) {
-                VStack(alignment: .leading, spacing: 12) {
-                    compactFilters
-                    taskListScrollable(isWide: true)
+        GeometryReader { proxy in
+            if proxy.size.width >= 720 {
+                let listWidth = min(max(proxy.size.width * 0.34, 280), 370)
+                HStack(alignment: .top, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        compactFilters
+                        taskListScrollable(isWide: true)
+                    }
+                    .frame(width: listWidth, alignment: .topLeading)
+                    .frame(maxHeight: .infinity, alignment: .topLeading)
+
+                    detailArea
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
-                .frame(minWidth: 280, idealWidth: 330, maxWidth: 380, maxHeight: .infinity, alignment: .topLeading)
-
-                detailArea
-                    .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
+                    filters
+                    taskListScrollable(isWide: false)
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
             }
-            .frame(minWidth: 760, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-
-            VStack(alignment: .leading, spacing: 16) {
-                filters
-                taskListScrollable(isWide: false)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var compactFilters: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 statusPicker
+                    .labelsHidden()
                 groupPicker
+                    .labelsHidden()
+                Spacer(minLength: 0)
             }
             searchField
-                .frame(maxWidth: .infinity)
         }
     }
 
@@ -574,6 +591,7 @@ struct WebSubmissionsWorkspaceView: View {
                 if !schedule.enabled {
                     manualReminderTasks.removeAll { $0.formInstanceId == task.formInstanceId }
                 }
+                Task { _ = await bridge.syncWebSubmissionAssetsIfPaired() }
             },
             onOpenPassport: { passportTask = task },
             onOpenPeer: { peerTask = task },
@@ -736,7 +754,7 @@ struct WebSubmissionsWorkspaceView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .frame(minWidth: 220, maxWidth: 360)
+        .frame(minWidth: 200, maxWidth: .infinity)
     }
 
     @ViewBuilder

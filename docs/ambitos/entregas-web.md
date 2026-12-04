@@ -8,8 +8,9 @@
 ## Terreno de juego
 
 - App: `kmp/iosApp/AppleShared/WebSubmission*.swift`, `WebPortal*.swift`, `WebPeer*.swift`, `WebPassport*.swift`, `kmp/iosApp/App/Bridge/KmpBridge+WebForms.swift`.
-- Tests: `kmp/iosApp/PlannerTests/WebPortalTests.swift`, `WebPeerEvaluationStoreTests.swift`; vectores en `PlannerTests/Recursos/portal-v1.json`; comprobadores en `scripts/interop_entregas_web/` (y `portal/`).
-- Web y servidor: repo `marfepa/entregas-alumnado` (`src/`, `src/portal/`, `buzon/buzon.php`, `buzon/portal.php`, `buzon/purgar.php`).
+- Seguimiento local por tarea (`Documentos/EntregasWeb/<id>/seguimiento.json`, `WebSubmissionTracking.swift`): envíos por correo, aperturas recogidas del buzón y programación de recordatorios previos al cierre; nunca sale del dispositivo que publicó la tarea ni viaja por Sync LAN. La bandeja ya funciona tanto en Mac como en iPad (`WorkspaceModuleSwitcher`, `IOSRootView`; en iPad el reparto de correos se abre individualmente en Mail o por QR y la recogida automática de recordatorios por Mail es exclusiva de Mac).
+- Tests: `kmp/iosApp/PlannerTests/WebPortalTests.swift`, `WebPeerEvaluationStoreTests.swift`, `WebSubmissionTrackingTests.swift`; vectores en `PlannerTests/Recursos/portal-v1.json`; comprobadores en `scripts/interop_entregas_web/` (y `portal/`).
+- Web y servidor: repo `marfepa/entregas-alumnado` (`src/`, `src/portal/`, `buzon/buzon.php` con `accion=abrir` anónima sin IP/cookies devuelta en `recoger.aperturas`, `buzon/portal.php`, `buzon/purgar.php`).
 
 ## Trampas
 

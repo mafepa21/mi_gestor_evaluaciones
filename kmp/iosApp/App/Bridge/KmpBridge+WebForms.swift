@@ -102,7 +102,10 @@ extension KmpBridge {
         for instancia in instancias {
             let ledger = (try? await container.webSubmissionsRepository
                 .listLedgerForForm(formInstanceId: instancia.formInstanceId)) ?? []
+            let aliases = (try? await container.webSubmissionsRepository
+                .listAliases(formInstanceId: instancia.formInstanceId)) ?? []
             let importadas = ledger.filter { $0.status == "IMPORTED" }
+            let uniqueSubmittedStudentIds = Set(importadas.compactMap { $0.studentId?.int64Value })
                     let estado: WebSubmissionTaskStatus
                     if instancia.revoked {
                         estado = .revoked
@@ -131,7 +134,9 @@ extension KmpBridge {
                     importedCount: importadas.count,
                     lastImportedAtEpochMs: importadas.map(\.importedAtEpochMs).max(),
                     mode: instancia.mode,
-                    instrumentOutdated: desfasada
+                    instrumentOutdated: desfasada,
+                    totalStudents: aliases.count,
+                    submittedStudentCount: uniqueSubmittedStudentIds.count
                 )
             )
         }
@@ -673,8 +678,30 @@ extension KmpBridge {
         // registrada como rechazada debe poder reintentarse: si el motivo era un
         // alias que faltaba, y el docente lo arregla, tiene que poder volver.
         var importedAt: [String: Int64] = [:]
+        var submissionsByStudentId: [Int64: WebStudentSubmissionRecord] = [:]
         for entrada in registro where entrada.status == "IMPORTED" {
             importedAt[entrada.submissionId] = entrada.importedAtEpochMs
+            if let studentId = entrada.studentId?.int64Value {
+                let candidateTime = entrada.clientSubmittedAtEpochMs > 0
+                    ? entrada.clientSubmittedAtEpochMs
+                    : entrada.importedAtEpochMs
+                if let existing = submissionsByStudentId[studentId] {
+                    let isNewer = candidateTime >= existing.effectiveSubmittedAtEpochMs
+                    submissionsByStudentId[studentId] = WebStudentSubmissionRecord(
+                        studentId: studentId,
+                        clientSubmittedAtEpochMs: isNewer ? entrada.clientSubmittedAtEpochMs : existing.clientSubmittedAtEpochMs,
+                        importedAtEpochMs: max(existing.importedAtEpochMs, entrada.importedAtEpochMs),
+                        submissionCount: existing.submissionCount + 1
+                    )
+                } else {
+                    submissionsByStudentId[studentId] = WebStudentSubmissionRecord(
+                        studentId: studentId,
+                        clientSubmittedAtEpochMs: entrada.clientSubmittedAtEpochMs,
+                        importedAtEpochMs: entrada.importedAtEpochMs,
+                        submissionCount: 1
+                    )
+                }
+            }
         }
 
         var nombres: [Int64: String] = [:]
@@ -701,7 +728,8 @@ extension KmpBridge {
             importedAtBySubmissionId: importedAt,
             roster: roster,
             mode: instancia.mode,
-            peerTargetStudentIdByEvaluatorTarget: peerTargetMap
+            peerTargetStudentIdByEvaluatorTarget: peerTargetMap,
+            submissionsByStudentId: submissionsByStudentId
         )
     }
 

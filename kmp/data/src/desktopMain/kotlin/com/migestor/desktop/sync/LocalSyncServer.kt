@@ -65,6 +65,7 @@ import javax.net.ssl.TrustManagerFactory
 
 private const val HANDSHAKE_BODY_LIMIT_BYTES = 16 * 1024
 private const val SYNC_BODY_LIMIT_BYTES = 2 * 1024 * 1024
+private const val WEB_ASSETS_BODY_LIMIT_BYTES = 8 * 1024 * 1024
 private const val DOCUMENT_BODY_LIMIT_BYTES = 25 * 1024 * 1024
 private const val PAIRING_PIN_TTL_MS = 10 * 60 * 1000L
 
@@ -286,6 +287,8 @@ class LocalSyncServer(
     }
 
     private val learningSituationDocumentsDirectory = File(getAppDataPath("learning-situations")).apply { mkdirs() }
+    private val webSubmissionsAssetsFile = File(getAppDataPath("web-submissions-assets.json"))
+    private val webSubmissionsAssetsLock = Any()
     private val json = Json { ignoreUnknownKeys = true }
     private val sseConnections = java.util.concurrent.CopyOnWriteArrayList<HttpExchange>()
     // Canal en directo de torneos (/live/*): lista propia para no mezclarla con los avisos de sync
@@ -465,16 +468,22 @@ class LocalSyncServer(
             val query = parseQueryParams(ex.requestURI.query)
             val since = query["since"]?.toLongOrNull() ?: 0L
             val requestingDeviceId = query["deviceId"]
-            val response = kotlinx.coroutines.runBlocking {
-                println("📥 Recibida solicitud de PULL (desde epoch: $since)")
-                syncCoordinator.pullChanges(sinceEpochMs = since, serverNowEpochMs = System.currentTimeMillis())
+            try {
+                val response = kotlinx.coroutines.runBlocking {
+                    println("📥 Recibida solicitud de PULL (desde epoch: $since)")
+                    syncCoordinator.pullChanges(sinceEpochMs = since, serverNowEpochMs = System.currentTimeMillis())
+                }
+                // Un dispositivo nunca necesita que le devuelvan sus propios cambios: ya
+                // los tiene aplicados localmente. Sin este filtro, cada pull re-descarga
+                // y re-aplica (de forma redonda pero costosa) todo lo que el propio
+                // dispositivo acaba de empujar, incluido el full-pull periódico.
+                val filteredChanges = filterDesktopChangesForSse(response.changes, requestingDeviceId)
+                ex.respond(200, encodePullResponse(response.copy(changes = filteredChanges)))
+            } catch (e: Throwable) {
+                println("❌ Error en /sync/pull: ${e.message}")
+                e.printStackTrace()
+                ex.respond(500, """{"error":"internal_sync_error"}""")
             }
-            // Un dispositivo nunca necesita que le devuelvan sus propios cambios: ya
-            // los tiene aplicados localmente. Sin este filtro, cada pull re-descarga
-            // y re-aplica (de forma redonda pero costosa) todo lo que el propio
-            // dispositivo acaba de empujar, incluido el full-pull periódico.
-            val filteredChanges = filterDesktopChangesForSse(response.changes, requestingDeviceId)
-            ex.respond(200, encodePullResponse(response.copy(changes = filteredChanges)))
         }
 
         https.createContext("/sync/events") { ex ->
@@ -538,15 +547,21 @@ class LocalSyncServer(
             }
             if (!isAuthorized(ex)) return@createContext
             val body = ex.readBodyOrReject(SYNC_BODY_LIMIT_BYTES) ?: return@createContext
-            val req = decodePushRequest(body)
-            val ack = kotlinx.coroutines.runBlocking {
-                println("📤 Recibida solicitud de PUSH (${req.changes.size} cambios)")
-                syncCoordinator.pushChanges(req, serverNowEpochMs = System.currentTimeMillis())
-            }
-            ex.respond(200, encodeAck(ack))
+            try {
+                val req = decodePushRequest(body)
+                val ack = kotlinx.coroutines.runBlocking {
+                    println("📤 Recibida solicitud de PUSH (${req.changes.size} cambios)")
+                    syncCoordinator.pushChanges(req, serverNowEpochMs = System.currentTimeMillis())
+                }
+                ex.respond(200, encodeAck(ack))
 
-            if (req.changes.isNotEmpty()) {
-                broadcastSseEvent(req.changes, ack.serverEpochMs)
+                if (req.changes.isNotEmpty()) {
+                    broadcastSseEvent(req.changes, ack.serverEpochMs)
+                }
+            } catch (e: Throwable) {
+                println("❌ Error en /sync/push: ${e.message}")
+                e.printStackTrace()
+                ex.respond(500, """{"error":"internal_sync_error"}""")
             }
         }
 
@@ -614,6 +629,47 @@ class LocalSyncServer(
                         target.writeBytes(bytes)
                         ex.respond(200, """{"ok":true}""")
                     }
+                }
+                else -> ex.respond(405, """{"error":"method_not_allowed"}""")
+            }
+        }
+
+        https.createContext("/sync/web-submissions-assets") { ex ->
+            if (!isAuthorized(ex)) return@createContext
+            when (ex.requestMethod) {
+                "GET" -> {
+                    val payload = synchronized(webSubmissionsAssetsLock) {
+                        if (webSubmissionsAssetsFile.exists()) {
+                            webSubmissionsAssetsFile.readText(Charsets.UTF_8)
+                        } else {
+                            """{"version":1,"updatedAtEpochMs":0,"forms":{}}"""
+                        }
+                    }
+                    ex.respond(200, payload)
+                }
+                "POST" -> {
+                    val body = ex.readBodyOrReject(WEB_ASSETS_BODY_LIMIT_BYTES) ?: return@createContext
+                    val parsed = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+                    if (parsed == null) {
+                        ex.respond(400, """{"error":"invalid_json"}""")
+                        return@createContext
+                    }
+                    synchronized(webSubmissionsAssetsLock) {
+                        webSubmissionsAssetsFile.parentFile?.mkdirs()
+                        val temp = File(webSubmissionsAssetsFile.parentFile, "${webSubmissionsAssetsFile.name}.tmp")
+                        temp.writeText(body, Charsets.UTF_8)
+                        runCatching {
+                            java.nio.file.Files.setPosixFilePermissions(
+                                temp.toPath(),
+                                java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"),
+                            )
+                        }
+                        if (!temp.renameTo(webSubmissionsAssetsFile)) {
+                            webSubmissionsAssetsFile.writeText(body, Charsets.UTF_8)
+                            temp.delete()
+                        }
+                    }
+                    ex.respond(200, """{"ok":true}""")
                 }
                 else -> ex.respond(405, """{"error":"method_not_allowed"}""")
             }

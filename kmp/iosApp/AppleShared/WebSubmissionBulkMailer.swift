@@ -53,19 +53,27 @@ enum WebSubmissionMailTemplate {
     static let namePlaceholder = "{{nombre}}"
     static let taskPlaceholder = "{{tarea}}"
     static let linkPlaceholder = "{{enlace}}"
+    static let deadlinePlaceholder = "{{caducidad}}"
 
-    static let allPlaceholders = [namePlaceholder, taskPlaceholder, linkPlaceholder]
+    static let allPlaceholders = [namePlaceholder, taskPlaceholder, linkPlaceholder, deadlinePlaceholder]
 
     static func render(
         _ template: String,
         studentName: String,
         taskTitle: String,
-        link: String
+        link: String,
+        deadline: String = ""
     ) -> String {
         template
             .replacingOccurrences(of: namePlaceholder, with: studentName)
             .replacingOccurrences(of: taskPlaceholder, with: taskTitle)
             .replacingOccurrences(of: linkPlaceholder, with: link)
+            .replacingOccurrences(of: deadlinePlaceholder, with: deadline)
+    }
+
+    static func formattedDeadline(expiresAtEpochMs: Int64) -> String {
+        let date = Date(timeIntervalSince1970: Double(expiresAtEpochMs) / 1000)
+        return date.formatted(date: .abbreviated, time: .shortened)
     }
 
     /// Plantilla por defecto. Es la misma redacción de siempre, con los huecos
@@ -73,11 +81,25 @@ enum WebSubmissionMailTemplate {
     static let defaultBody = """
     Hola \(namePlaceholder),
 
-    Aquí tienes tu enlace individual para la tarea «\(taskPlaceholder)»:
+    Aquí tienes tu enlace individual para la tarea «\(taskPlaceholder)» (plazo hasta el \(deadlinePlaceholder)):
 
     \(linkPlaceholder)
 
     Cuando termines, utiliza el botón de enviar de la página.
+
+    Un saludo.
+    """
+
+    static let reminderBody = """
+    Hola \(namePlaceholder),
+
+    Te recuerdo que tienes pendiente completar «\(taskPlaceholder)» antes del \(deadlinePlaceholder).
+
+    Puedes acceder directamente con tu enlace personal:
+
+    \(linkPlaceholder)
+
+    Cuando termines, pulsa el botón de enviar.
 
     Un saludo.
     """
@@ -159,7 +181,8 @@ enum WebSubmissionBulkMailPlanner {
         taskTitle: String,
         links: [WebPublishedStudentLink],
         subject: String,
-        bodyTemplate: String
+        bodyTemplate: String,
+        deadline: String = ""
     ) -> WebSubmissionMailPlan {
         let cleanSubject = subject.trimmingCharacters(in: .whitespacesAndNewlines)
         let partition = split(links: links)
@@ -174,7 +197,8 @@ enum WebSubmissionBulkMailPlanner {
                     bodyTemplate,
                     studentName: entry.link.studentName,
                     taskTitle: taskTitle,
-                    link: entry.link.url.absoluteString
+                    link: entry.link.url.absoluteString,
+                    deadline: deadline
                 )
             )
         }

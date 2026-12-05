@@ -618,7 +618,7 @@ enum AppWorkspaceModule: String, CaseIterable, Identifiable {
         case .inclusion: return "Plazos del manual"
         case .evaluationHub: return "Instrumentos y calendario"
         case .evaluationSessions: return "Junta de evaluación y acta"
-        case .webSubmissions: return "Publicar e importar desde el Mac"
+        case .webSubmissions: return "Publica formularios, envía enlaces y sigue entregas"
         case .rubrics: return "Banco de rúbricas"
         case .reports: return "Salida docente"
         case .library: return "Plantillas reutilizables"

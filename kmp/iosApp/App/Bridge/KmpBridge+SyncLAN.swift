@@ -877,6 +877,7 @@ extension KmpBridge {
             serverEpochMs: pull.serverEpochMs,
             refreshAfterApply: refreshAfterApply
         )
+        _ = await syncWebSubmissionAssetsIfPaired()
         if !silent {
             publishSyncState {
                 $0.syncStatusMessage = "Pull OK (\(pull.changeCount) cambios)"
@@ -1741,8 +1742,15 @@ extension KmpBridge {
             SchoolRecordsSync.companion.handles(entity: $0.entity) && $0.deviceId != localDeviceId
         }
         // Plan semanal, Manual de Inclusión y pruebas físicas: igual, con `ModuleRecordsSync`.
+        // `web_form_bundle` depende de clases, alumnos, columnas e ítems: se aplica después de `orderedChanges`.
         let moduleRecordChanges = changes.filter {
             ModuleRecordsSync.companion.handles(entity: $0.entity) && $0.deviceId != localDeviceId
+        }
+        let webFormBundleChanges = moduleRecordChanges.filter {
+            $0.entity == ModuleRecordsSync.companion.WEB_FORM_BUNDLE
+        }
+        let preModuleChanges = moduleRecordChanges.filter {
+            $0.entity != ModuleRecordsSync.companion.WEB_FORM_BUNDLE
         }
         var failedCount = 0
         if !schoolRecordChanges.isEmpty {
@@ -1750,9 +1758,9 @@ extension KmpBridge {
                 .applyAll(changes: schoolRecordChanges.map(\.kotlinSyncChange))
             failedCount += Int(ack.failed)
         }
-        if !moduleRecordChanges.isEmpty {
+        if !preModuleChanges.isEmpty {
             let ack = try await ModuleRecordsSync(container: container, localDeviceId: localDeviceId)
-                .applyAll(changes: moduleRecordChanges.map(\.kotlinSyncChange))
+                .applyAll(changes: preModuleChanges.map(\.kotlinSyncChange))
             failedCount += Int(ack.failed)
         }
         let orderedChanges = orderedPulledChanges(
@@ -4215,6 +4223,14 @@ extension KmpBridge {
         }) {
             _ = try? await container.studentInjuries.reconcileFlags()
         }
+        if !webFormBundleChanges.isEmpty {
+            let ack = try await ModuleRecordsSync(container: container, localDeviceId: localDeviceId)
+                .applyAll(changes: webFormBundleChanges.map(\.kotlinSyncChange))
+            failedCount += Int(ack.failed)
+            #if os(iOS)
+            ModuleRecordsOutbound.recordRemoteWebFormTimestamps(webFormBundleChanges)
+            #endif
+        }
         guard SyncLanApplyCloseCopy.isSuccessfulClose(failedCount: failedCount) else {
             let message = SyncLanApplyCloseCopy.failureStatusMessage(
                 failedCount: failedCount,
@@ -5078,7 +5094,12 @@ extension KmpBridge {
         guard let collected = try? await sync.collect(sinceEpochMs: since) else { return }
 
         // Lo que llegó del otro dispositivo trae su deviceId: no se devuelve.
+        // En `web_form_bundle` no hay columna `device_id` en SQLite, así que filtramos por marca remota recibida.
         for change in collected.changes where change.deviceId == localDeviceId {
+            if change.entity == ModuleRecordsSync.companion.WEB_FORM_BUNDLE,
+               change.updatedAtEpochMs <= ModuleRecordsOutbound.remoteWebFormUpdatedAt(for: change.id) {
+                continue
+            }
             let payload = LanSyncPayloadParser.dictionary(from: change.payload)
             guard !payload.isEmpty else { continue }
             enqueueLocalChange(
@@ -5433,6 +5454,8 @@ enum LanSyncRefreshPlan {
         case evaluation
         /// Resumen de todo: cualquier cambio le afecta.
         case dashboard
+        /// Entregas web (formularios publicados, enlaces, entregas).
+        case webSubmissions
     }
 
     static func affects(_ screen: Screen, entities: Set<String>) -> Bool {
@@ -5472,7 +5495,92 @@ enum LanSyncRefreshPlan {
             ])
         case .dashboard:
             return !entities.isEmpty
+        case .webSubmissions:
+            return !entities.isDisjoint(with: [
+                ModuleRecordsSync.companion.WEB_FORM_BUNDLE,
+                "notebook_column",
+                "notebook_instrument_template",
+                "notebook_instrument_item",
+                "class",
+                "student",
+                "class_roster",
+            ])
         }
+    }
+}
+
+extension KmpBridge {
+    /// Sincroniza el paquete privado de Entregas web (enlaces, seguimiento y claves)
+    /// por el canal TLS cifrado de Sync LAN. Devuelve los IDs presentes tras la fusión.
+    @discardableResult
+    func syncWebSubmissionAssetsIfPaired() async -> Set<String> {
+        let host: String
+        let token: String
+        #if os(macOS)
+        if let localToken = syncToken,
+           LanLocalNotifyPolicy.shouldAttachBearer(token: localToken) {
+            host = "127.0.0.1"
+            token = localToken
+        } else {
+            let desktopStore = IosKeychainStore(service: "com.migestor.sync.desktop")
+            guard let pairedToken = desktopStore.loadString(key: "paired-token"),
+                  LanLocalNotifyPolicy.shouldAttachBearer(token: pairedToken) else {
+                return []
+            }
+            host = (pairedSyncHost?.isEmpty == false ? pairedSyncHost! : "127.0.0.1")
+            token = pairedToken
+        }
+        #else
+        guard let pairedHost = pairedSyncHost, !pairedHost.isEmpty,
+              let pairedToken = syncToken, !pairedToken.isEmpty else {
+            return []
+        }
+        host = pairedHost
+        token = pairedToken
+        #endif
+
+        let localFormIds = (try? await container.webSubmissionsRepository.listAllFormInstances().map(\.formInstanceId)) ?? []
+        guard let remoteData = try? await lanSyncClient.fetchWebSubmissionAssets(
+            host: host,
+            token: token,
+            pinnedFingerprint: pairedServerFingerprint
+        ),
+        let remoteBundle = try? JSONDecoder().decode(WebSubmissionAssetsBundle.self, from: remoteData) else {
+            return []
+        }
+
+        let targetIds = Array(Set(localFormIds).union(remoteBundle.forms.keys))
+        let localBundle = await Task.detached(priority: .userInitiated) {
+            WebSubmissionLanSync.captureLocal(formInstanceIds: targetIds)
+        }.value
+
+        let outcome = WebSubmissionLanSync.merge(local: localBundle, remote: remoteBundle)
+        if outcome.changedLocal {
+            await Task.detached(priority: .userInitiated) {
+                WebSubmissionLanSync.applyToLocal(outcome.merged)
+            }.value
+        }
+        if outcome.changedRemote, let encoded = try? JSONEncoder().encode(outcome.merged) {
+            try? await lanSyncClient.uploadWebSubmissionAssets(
+                host: host,
+                token: token,
+                data: encoded,
+                pinnedFingerprint: pairedServerFingerprint
+            )
+        }
+        return Set(outcome.merged.forms.keys)
+    }
+
+    /// Garantiza paridad completa de Entregas web entre Mac e iPad al entrar o refrescar.
+    func syncWebSubmissionsParity() async {
+        let remoteFormIds = await syncWebSubmissionAssetsIfPaired()
+        #if os(iOS)
+        let localFormIds = Set((try? await container.webSubmissionsRepository.listAllFormInstances().map(\.formInstanceId)) ?? [])
+        if !remoteFormIds.isEmpty && !remoteFormIds.isSubset(of: localFormIds) {
+            await syncNow(reason: "web_submissions_parity", forceFullPull: true, silent: true)
+            _ = await syncWebSubmissionAssetsIfPaired()
+        }
+        #endif
     }
 }
 
@@ -5481,7 +5589,29 @@ enum LanSyncRefreshPlan {
 private enum ModuleRecordsOutbound {
     static let cursorKey = "sync.module-records.outbound-cursor"
     static let liveKeysKey = "sync.module-records.live-keys"
+    static let remoteWebFormUpdatedKey = "sync.web-form.remote-updated.v1"
     static var lastScanAt: Date = .distantPast
+
+    static func remoteWebFormUpdatedAt(for formInstanceId: String) -> Int64 {
+        let dict = UserDefaults.standard.dictionary(forKey: remoteWebFormUpdatedKey) as? [String: NSNumber] ?? [:]
+        return dict[formInstanceId]?.int64Value ?? 0
+    }
+
+    static func recordRemoteWebFormTimestamps(_ changes: [LanSyncChange]) {
+        guard !changes.isEmpty else { return }
+        var dict = UserDefaults.standard.dictionary(forKey: remoteWebFormUpdatedKey) as? [String: NSNumber] ?? [:]
+        var changed = false
+        for change in changes {
+            let existing = dict[change.id]?.int64Value ?? 0
+            if change.updatedAtEpochMs > existing {
+                dict[change.id] = NSNumber(value: change.updatedAtEpochMs)
+                changed = true
+            }
+        }
+        if changed {
+            UserDefaults.standard.set(dict, forKey: remoteWebFormUpdatedKey)
+        }
+    }
 }
 #endif
 

@@ -39,7 +39,7 @@ enum IOSFeatureRegistry {
         .init(module: .evaluationHub, title: "Evaluación", subtitle: "Instrumentos y calendario", systemImage: "chart.bar.doc.horizontal", priority: .teaching, visibleInDailyMode: false),
         .init(module: .situations, title: "Situaciones", subtitle: "Programación e importación", systemImage: "doc.text.magnifyingglass", priority: .teaching, visibleInDailyMode: false),
         .init(module: .peTournaments, title: "Torneos", subtitle: "Equipos, calendario y resultados", systemImage: "trophy", priority: .teaching, visibleInDailyMode: false),
-        .init(module: .webSubmissions, title: "Entregas web", subtitle: "Gestiona desde el Mac; recibe en el Cuaderno", systemImage: "paperplane.circle.fill", priority: .teaching, visibleInDailyMode: false),
+        .init(module: .webSubmissions, title: "Entregas web", subtitle: "Publica formularios, envía enlaces y sigue entregas", systemImage: "paperplane.circle.fill", priority: .teaching, visibleInDailyMode: false),
         .init(module: .meetings, title: "Reuniones", subtitle: "Actas de centro y acuerdos", systemImage: "person.3", priority: .teaching, visibleInDailyMode: false),
         .init(module: .inclusion, title: "Inclusión", subtitle: "Plazos del manual", systemImage: "person.2.badge.gearshape", priority: .teaching, visibleInDailyMode: false),
         .init(module: .evaluationSessions, title: "Juntas", subtitle: "Junta de evaluación y acta", systemImage: "list.clipboard", priority: .teaching, visibleInDailyMode: false),

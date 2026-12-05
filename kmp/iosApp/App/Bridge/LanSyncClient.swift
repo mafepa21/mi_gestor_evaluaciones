@@ -114,7 +114,7 @@ final class LanSyncClient {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 25
+        request.timeoutInterval = 45
         let (data, response) = try await executeDataTask(
             request: request,
             pinnedFingerprint: pinnedFingerprint,
@@ -256,6 +256,43 @@ final class LanSyncClient {
             throw NSError(domain: "Sync", code: -212, userInfo: [NSLocalizedDescriptionKey: "Documento no disponible en el dispositivo emparejado."])
         }
         return data
+    }
+
+    func fetchWebSubmissionAssets(host: String, token: String, pinnedFingerprint: String?) async throws -> Data {
+        let url = try buildURL(host: Self.normalizeHost(host), path: "/sync/web-submissions-assets")
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 25
+        let (data, response) = try await executeDataTask(
+            request: request,
+            pinnedFingerprint: pinnedFingerprint,
+            operation: "web-submissions-assets-get",
+            host: host
+        )
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw NSError(domain: "Sync", code: -213, userInfo: [NSLocalizedDescriptionKey: "No se pudieron descargar los enlaces y claves de Entregas web."])
+        }
+        return data
+    }
+
+    func uploadWebSubmissionAssets(host: String, token: String, data: Data, pinnedFingerprint: String?) async throws {
+        let url = try buildURL(host: Self.normalizeHost(host), path: "/sync/web-submissions-assets")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = data
+        request.timeoutInterval = 25
+        let (_, response) = try await executeDataTask(
+            request: request,
+            pinnedFingerprint: pinnedFingerprint,
+            operation: "web-submissions-assets-post",
+            host: host
+        )
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw NSError(domain: "Sync", code: -214, userInfo: [NSLocalizedDescriptionKey: "No se pudieron subir los enlaces y claves de Entregas web."])
+        }
     }
 
     func fingerprint(

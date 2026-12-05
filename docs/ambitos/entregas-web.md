@@ -7,13 +7,14 @@
 
 ## Terreno de juego
 
-- App: `kmp/iosApp/AppleShared/WebSubmission*.swift`, `WebPortal*.swift`, `WebPeer*.swift`, `WebPassport*.swift`, `kmp/iosApp/App/Bridge/KmpBridge+WebForms.swift`.
-- Tests: `kmp/iosApp/PlannerTests/WebPortalTests.swift`, `WebPeerEvaluationStoreTests.swift`; vectores en `PlannerTests/Recursos/portal-v1.json`; comprobadores en `scripts/interop_entregas_web/` (y `portal/`).
-- Web y servidor: repo `marfepa/entregas-alumnado` (`src/`, `src/portal/`, `buzon/buzon.php`, `buzon/portal.php`, `buzon/purgar.php`).
+- App: `kmp/iosApp/AppleShared/WebSubmission*.swift`, `WebPortal*.swift`, `WebPeer*.swift`, `WebPassport*.swift`, `kmp/iosApp/App/Bridge/KmpBridge+WebForms.swift`, `kmp/iosApp/App/Bridge/KmpBridge+SyncLAN.swift`.
+- Seguimiento y paridad Mac ↔ iPad (`Documentos/EntregasWeb/<id>/seguimiento.json`, `WebSubmissionTracking.swift`, `WebSubmissionLanSync.swift`, `ModuleRecordsSync.WEB_FORM_BUNDLE`, `/sync/web-submissions-assets` en `LocalSyncServer.kt`): las tablas `web_*`, los enlaces privados, las claves del llavero/buzón y el seguimiento por alumno viajan cifrados por Sync LAN (TLS con pinning + Bearer token) entre Mac e iPad emparejados. En iPad el reparto de correos se abre individualmente en Mail o por QR; el envío masivo automático por Mail es exclusivo de Mac.
+- Tests: `kmp/iosApp/PlannerTests/WebPortalTests.swift`, `WebPeerEvaluationStoreTests.swift`, `WebSubmissionTrackingTests.swift`; vectores en `PlannerTests/Recursos/portal-v1.json`; comprobadores en `scripts/interop_entregas_web/` (y `portal/`).
+- Web y servidor: repo `marfepa/entregas-alumnado` (`src/`, `src/portal/`, `buzon/buzon.php` con `accion=abrir` anónima sin IP/cookies devuelta en `recoger.aperturas`, `buzon/portal.php`, `buzon/purgar.php`).
 
 ## Trampas
 
-- Las tablas `web_*` y los ficheros de `Documentos/EntregasWeb/` no viajan por Sync LAN. El portal (`portal/alumnos.json` y llaves del llavero) tampoco: solo publica el equipo que invitó.
+- Las tablas `web_*` y el paquete privado de `Documentos/EntregasWeb/` ya viajan por Sync LAN cifrado entre dispositivos emparejados (`web_form_bundle` + `/sync/web-submissions-assets`). El portal (`portal/alumnos.json` y llaves del llavero del portal) sigue siendo local del equipo que invitó.
 - `portal-v1.json` se genera en la web (`npm run fixture`) y se copia a mano a `PlannerTests/Recursos/`. Si cambia el cifrado, regenerar y copiar.
 - El tablón de los vectores son los bytes literales de `entradas.tablonJson`: Swift debe cifrar exactamente esos bytes.
 - Reinvitar a una cuenta activa deja `tablon-pend-<portalId>` en el llavero: no promoverla hasta que `estado` diga cuenta + invitación «ninguna».

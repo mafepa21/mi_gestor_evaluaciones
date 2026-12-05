@@ -17,17 +17,24 @@ struct WebSubmissionPublishSheet: View {
     let classId: Int64
     let className: String
     let instruments: [WebPublishableInstrument]
+    /// Grupos disponibles para cambiar de grupo sin salir de la hoja.
+    var availableGroups: [(id: Int64, name: String)] = []
+    var onSelectClass: ((Int64) -> Void)? = nil
     /// URL de la web donde está publicada la PWA.
     @Binding var baseURL: String
     /// Correo al que el alumnado enviará su entrega.
     @Binding var deliveryEmail: String
     let isPublishing: Bool
     let onPublish: (_ columnId: String, _ baseURL: String, _ deliveryEmail: String, _ expiresAt: Date, _ mode: String, _ locale: String, _ visuals: [String: String], _ peer: WebPeerPublishOptions) -> Void
+    var onScheduleReminder: ((WebReminderSchedule) -> Void)? = nil
+    var onSendLinksNow: ((WebPublishResult) -> Void)? = nil
     var onDetectPeerGroups: ((_ columnId: String) async -> KmpBridge.WebPeerDetectionResult)? = nil
     let result: WebPublishResult?
 
     @State private var selectedColumnId: String?
-    @State private var expiresAt: Date = Calendar.current.date(byAdding: .month, value: 10, to: Date()) ?? Date()
+    @State private var expiryPreset: ExpiryPreset = .oneWeek
+    @State private var expiresAt: Date = WebSubmissionPublishSheet.endOfDay(daysFromNow: 7)
+    @State private var reminderSchedule = WebReminderSchedule(enabled: true, hoursBeforeExpiry: 24, autoSendViaMail: true)
     @State private var copiedLinks = false
     @State private var selectedMode: String = "self"
     /// Idioma de lo que ve el alumnado en la web: botones, avisos y portada.
@@ -38,6 +45,35 @@ struct WebSubmissionPublishSheet: View {
     @State private var visuals: [String: String] = [:]
     /// Coevaluación: a quién evalúa cada alumno y si hay autoevaluación.
     @State private var peerOptions = WebPeerPublishOptions()
+
+    private enum ExpiryPreset: String, CaseIterable, Identifiable {
+        case today, threeDays, oneWeek, twoWeeks, custom
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .today: return "Hoy"
+            case .threeDays: return "3 días"
+            case .oneWeek: return "1 semana"
+            case .twoWeeks: return "2 semanas"
+            case .custom: return "Otra"
+            }
+        }
+        var days: Int? {
+            switch self {
+            case .today: return 0
+            case .threeDays: return 3
+            case .oneWeek: return 7
+            case .twoWeeks: return 14
+            case .custom: return nil
+            }
+        }
+    }
+
+    private static func endOfDay(daysFromNow days: Int) -> Date {
+        let cal = Calendar.current
+        let base = cal.date(byAdding: .day, value: days, to: Date()) ?? Date()
+        return cal.date(bySettingHour: 23, minute: 59, second: 0, of: base) ?? base
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -79,6 +115,13 @@ struct WebSubmissionPublishSheet: View {
             if selectedMode == "peer", let colId = newColId {
                 runPeerDetection(for: colId)
             }
+        }
+        .onChange(of: instruments) { _, newInstruments in
+            if let current = selectedColumnId, newInstruments.contains(where: { $0.columnId == current && $0.canPublish }) {
+                return
+            }
+            selectedColumnId = newInstruments.first(where: { $0.canPublish && !$0.alreadyPublished })?.columnId
+                ?? newInstruments.first(where: { $0.canPublish })?.columnId
         }
     }
 
@@ -436,43 +479,118 @@ struct WebSubmissionPublishSheet: View {
     }
 
     private var settingsCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             Text("Ajustes")
                 .font(.headline)
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Dirección de la web")
-                    .font(.caption.weight(.semibold))
-                TextField("https://…", text: $baseURL)
-                    .textFieldStyle(.roundedBorder)
-                    .appKeyboardType(.url)
-                    .appWritingToolsDisabled()
+            if !availableGroups.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Grupo")
+                        .font(.caption.weight(.semibold))
+                    Picker("Grupo", selection: Binding(
+                        get: { classId },
+                        set: { newId in
+                            selectedColumnId = nil
+                            onSelectClass?(newId)
+                        }
+                    )) {
+                        ForEach(availableGroups, id: \.id) { group in
+                            Text(group.name).tag(group.id)
+                        }
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.menu)
+                }
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Correo donde recibes las entregas")
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Plazo de entrega")
                     .font(.caption.weight(.semibold))
-                TextField("tu.correo@centro.es", text: $deliveryEmail)
-                    .textFieldStyle(.roundedBorder)
-                    .appKeyboardType(.email)
-                    .appWritingToolsDisabled()
-                Text("Se enseña en la web para que el alumnado sepa a dónde mandarlo. Usa la dirección del centro: el fichero del formulario se sirve en abierto.")
+
+                HStack(spacing: 6) {
+                    ForEach(ExpiryPreset.allCases) { preset in
+                        let selected = expiryPreset == preset
+                        Button(preset.label) {
+                            expiryPreset = preset
+                            if let days = preset.days {
+                                expiresAt = Self.endOfDay(daysFromNow: days)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.caption.weight(selected ? .semibold : .regular))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(
+                            selected ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.1),
+                            in: Capsule()
+                        )
+                        .foregroundStyle(selected ? Color.accentColor : Color.primary)
+                    }
+                }
+
+                DatePicker("", selection: $expiresAt, displayedComponents: [.date, .hourAndMinute])
+                    .labelsHidden()
+                    .onChange(of: expiresAt) { _, newValue in
+                        if let days = expiryPreset.days {
+                            let expected = Self.endOfDay(daysFromNow: days)
+                            if abs(newValue.timeIntervalSince(expected)) > 120 {
+                                expiryPreset = .custom
+                            }
+                        }
+                    }
+                Text("Pasada esa fecha, el buzón deja de aceptar entregas.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Deja de aceptar entregas el")
+            VStack(alignment: .leading, spacing: 8) {
+                Toggle("Recordar a pendientes antes de cerrar", isOn: $reminderSchedule.enabled)
                     .font(.caption.weight(.semibold))
-                DatePicker("", selection: $expiresAt, displayedComponents: .date)
+
+                if reminderSchedule.enabled {
+                    Picker("Cuándo", selection: $reminderSchedule.hoursBeforeExpiry) {
+                        Text("24 h antes").tag(24)
+                        Text("48 h antes").tag(48)
+                        Text("72 h antes").tag(72)
+                    }
+                    .pickerStyle(.segmented)
                     .labelsHidden()
+
+                    #if os(macOS)
+                    Toggle("Enviar automáticamente por Mail si el Mac está abierto", isOn: $reminderSchedule.autoSendViaMail)
+                        .font(.caption)
+                    #endif
+                }
             }
 
-            Text("Pasada esa fecha, la web se niega a aceptar entregas.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            DisclosureGroup("Opciones web y correo de respaldo") {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Dirección de la web")
+                            .font(.caption.weight(.semibold))
+                        TextField("https://…", text: $baseURL)
+                            .textFieldStyle(.roundedBorder)
+                            .appKeyboardType(.url)
+                            .appWritingToolsDisabled()
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Correo de respaldo")
+                            .font(.caption.weight(.semibold))
+                        TextField("tu.correo@centro.es", text: $deliveryEmail)
+                            .textFieldStyle(.roundedBorder)
+                            .appKeyboardType(.email)
+                            .appWritingToolsDisabled()
+                        Text("Solo se usa si falla el buzón directo.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.top, 8)
+            }
+            .font(.caption.weight(.semibold))
         }
         .padding(16)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -727,6 +845,7 @@ struct WebSubmissionPublishSheet: View {
 
                 Button {
                     if let columnId = selectedColumnId {
+                        onScheduleReminder?(reminderSchedule)
                         onPublish(columnId, baseURL, deliveryEmail, expiresAt, selectedMode, selectedLocale, visuals, peerOptions)
                     }
                 } label: {
@@ -739,10 +858,22 @@ struct WebSubmissionPublishSheet: View {
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
                 .disabled(isPublishing || selectedColumnId == nil || baseURL.isEmpty || (selectedMode == "peer" && !peerOptions.peerPick && (peerDetection?.groups.isEmpty ?? true)))
-            } else {
-                Button("Hecho") { dismiss() }
+            } else if let publishedResult = result {
+                if let onSendLinksNow {
+                    Button("Cerrar") { dismiss() }
+                        .buttonStyle(.bordered)
+                    Button {
+                        onSendLinksNow(publishedResult)
+                    } label: {
+                        Label("Enviar enlaces ahora", systemImage: "envelope.badge")
+                    }
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Hecho") { dismiss() }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                }
             }
         }
         .padding(.horizontal, 24)

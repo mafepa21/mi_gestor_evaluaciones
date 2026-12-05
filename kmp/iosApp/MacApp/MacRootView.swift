@@ -637,11 +637,9 @@ struct MacRootView: View {
         case .webSubmissions:
             // Módulo propio en la barra lateral: es trabajo diario, no soporte.
             // Antes vivía aparcado en Ajustes → Diagnóstico.
-            ScrollView {
-                WebSubmissionsWorkspaceView()
-                    .padding(24)
-            }
-            .kmpBridgeEnvironment(session.bridge)
+            WebSubmissionsWorkspaceView()
+                .padding(24)
+                .kmpBridgeEnvironment(session.bridge)
         case .meetings:
             MacMeetingsView(bridge: session.bridge)
                 .kmpBridgeEnvironment(session.bridge)

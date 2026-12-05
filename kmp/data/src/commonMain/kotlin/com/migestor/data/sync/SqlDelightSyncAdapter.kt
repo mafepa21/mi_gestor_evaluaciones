@@ -1378,12 +1378,13 @@ class SqlDelightSyncAdapter(
         // creyendo que el Mac las tenía. Las aplica `SchoolRecordsSync`, igual que en Apple.
         val (recordChanges, nonRecordChanges) = changes.partition { SchoolRecordsSync.handles(it.entity) }
         val (moduleChanges, otherChanges) = nonRecordChanges.partition { ModuleRecordsSync.handles(it.entity) }
+        val (webFormChanges, preModuleChanges) = moduleChanges.partition { it.entity == ModuleRecordsSync.WEB_FORM_BUNDLE }
         val recordsAck = schoolRecords.applyAll(recordChanges)
-        val modulesAck = moduleRecords.applyAll(moduleChanges)
-        var applied = recordsAck.applied + modulesAck.applied
-        var conflicts = recordsAck.conflictsResolvedByLww + modulesAck.conflictsResolvedByLww
-        var ignored = recordsAck.ignored + modulesAck.ignored
-        var failed = recordsAck.failed + modulesAck.failed
+        val preModulesAck = moduleRecords.applyAll(preModuleChanges)
+        var applied = recordsAck.applied + preModulesAck.applied
+        var conflicts = recordsAck.conflictsResolvedByLww + preModulesAck.conflictsResolvedByLww
+        var ignored = recordsAck.ignored + preModulesAck.ignored
+        var failed = recordsAck.failed + preModulesAck.failed
 
         otherChanges.forEach { change ->
             val payload = runCatching { json.parseToJsonElement(change.payload).jsonObject }.getOrNull()
@@ -2621,6 +2622,16 @@ class SqlDelightSyncAdapter(
         // cuando ya se han aplicado también los registros `student` (que traen su marca).
         if (changes.any { it.entity == SchoolRecordsSync.STUDENT_INJURIES || it.entity == "student" }) {
             runCatching { container.studentInjuries.reconcileFlags() }
+        }
+
+        // Formularios web después de `otherChanges`: dependen de clases, alumnos,
+        // columnas del cuaderno e ítems de instrumentos aplicados en el mismo lote.
+        if (webFormChanges.isNotEmpty()) {
+            val webAck = moduleRecords.applyAll(webFormChanges)
+            applied += webAck.applied
+            conflicts += webAck.conflictsResolvedByLww
+            ignored += webAck.ignored
+            failed += webAck.failed
         }
 
         return SyncAck(

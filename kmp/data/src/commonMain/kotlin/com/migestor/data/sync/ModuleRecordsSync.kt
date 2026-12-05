@@ -384,7 +384,10 @@ class ModuleRecordsSync(
                     Outcome.STALE -> conflicts++
                     Outcome.SKIPPED -> ignored++
                 }
-            }.onFailure { failed++ }
+            }.onFailure {
+                println("⚠️ ModuleRecordsSync fallo en ${change.entity}/${change.id}: ${it.message}")
+                failed++
+            }
         }
         return SyncAck(
             applied = applied,
@@ -771,7 +774,12 @@ class ModuleRecordsSync(
                     // `upsertWebFormInstance` usa INSERT OR REPLACE (dispara ON DELETE CASCADE);
                     // re-escribimos la unión de hijos inmediatamente después para no perder ninguno.
                     container.webSubmissionsRepository.saveFormInstance(instance)
-                    val mergedAliases = (existingAliases + incomingAliases).associateBy { it.alias }.values.toList()
+                    val mergedAliases = (existingAliases + incomingAliases)
+                        .associateBy { it.studentId }
+                        .values
+                        .associateBy { it.alias }
+                        .values
+                        .toList()
                     val mergedItemMap = (existingItemMap + incomingItemMap).associateBy { it.webItemId }.values.toList()
                     val mergedPeers = (existingPeerTargets + incomingPeerTargets)
                         .associateBy { "${it.evaluatorAlias}|${it.targetAlias}" }.values.toList()
@@ -779,7 +787,14 @@ class ModuleRecordsSync(
                     if (mergedItemMap.isNotEmpty()) container.webSubmissionsRepository.saveItemMap(formId, mergedItemMap)
                     if (mergedPeers.isNotEmpty()) container.webSubmissionsRepository.savePeerTargets(formId, mergedPeers)
                 } else {
-                    val missingAliases = incomingAliases.filter { a -> existingAliases.none { it.alias == a.alias } }
+                    val existingStudentIds = existingAliases.map { it.studentId }.toSet()
+                    val missingAliases = incomingAliases
+                        .filter { a -> existingAliases.none { it.alias == a.alias } && a.studentId !in existingStudentIds }
+                        .associateBy { it.studentId }
+                        .values
+                        .associateBy { it.alias }
+                        .values
+                        .toList()
                     val missingItems = incomingItemMap.filter { m -> existingItemMap.none { it.webItemId == m.webItemId } }
                     val missingPeers = incomingPeerTargets.filter { p ->
                         existingPeerTargets.none { it.evaluatorAlias == p.evaluatorAlias && it.targetAlias == p.targetAlias }

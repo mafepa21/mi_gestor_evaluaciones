@@ -468,16 +468,22 @@ class LocalSyncServer(
             val query = parseQueryParams(ex.requestURI.query)
             val since = query["since"]?.toLongOrNull() ?: 0L
             val requestingDeviceId = query["deviceId"]
-            val response = kotlinx.coroutines.runBlocking {
-                println("📥 Recibida solicitud de PULL (desde epoch: $since)")
-                syncCoordinator.pullChanges(sinceEpochMs = since, serverNowEpochMs = System.currentTimeMillis())
+            try {
+                val response = kotlinx.coroutines.runBlocking {
+                    println("📥 Recibida solicitud de PULL (desde epoch: $since)")
+                    syncCoordinator.pullChanges(sinceEpochMs = since, serverNowEpochMs = System.currentTimeMillis())
+                }
+                // Un dispositivo nunca necesita que le devuelvan sus propios cambios: ya
+                // los tiene aplicados localmente. Sin este filtro, cada pull re-descarga
+                // y re-aplica (de forma redonda pero costosa) todo lo que el propio
+                // dispositivo acaba de empujar, incluido el full-pull periódico.
+                val filteredChanges = filterDesktopChangesForSse(response.changes, requestingDeviceId)
+                ex.respond(200, encodePullResponse(response.copy(changes = filteredChanges)))
+            } catch (e: Throwable) {
+                println("❌ Error en /sync/pull: ${e.message}")
+                e.printStackTrace()
+                ex.respond(500, """{"error":"internal_sync_error"}""")
             }
-            // Un dispositivo nunca necesita que le devuelvan sus propios cambios: ya
-            // los tiene aplicados localmente. Sin este filtro, cada pull re-descarga
-            // y re-aplica (de forma redonda pero costosa) todo lo que el propio
-            // dispositivo acaba de empujar, incluido el full-pull periódico.
-            val filteredChanges = filterDesktopChangesForSse(response.changes, requestingDeviceId)
-            ex.respond(200, encodePullResponse(response.copy(changes = filteredChanges)))
         }
 
         https.createContext("/sync/events") { ex ->
@@ -541,15 +547,21 @@ class LocalSyncServer(
             }
             if (!isAuthorized(ex)) return@createContext
             val body = ex.readBodyOrReject(SYNC_BODY_LIMIT_BYTES) ?: return@createContext
-            val req = decodePushRequest(body)
-            val ack = kotlinx.coroutines.runBlocking {
-                println("📤 Recibida solicitud de PUSH (${req.changes.size} cambios)")
-                syncCoordinator.pushChanges(req, serverNowEpochMs = System.currentTimeMillis())
-            }
-            ex.respond(200, encodeAck(ack))
+            try {
+                val req = decodePushRequest(body)
+                val ack = kotlinx.coroutines.runBlocking {
+                    println("📤 Recibida solicitud de PUSH (${req.changes.size} cambios)")
+                    syncCoordinator.pushChanges(req, serverNowEpochMs = System.currentTimeMillis())
+                }
+                ex.respond(200, encodeAck(ack))
 
-            if (req.changes.isNotEmpty()) {
-                broadcastSseEvent(req.changes, ack.serverEpochMs)
+                if (req.changes.isNotEmpty()) {
+                    broadcastSseEvent(req.changes, ack.serverEpochMs)
+                }
+            } catch (e: Throwable) {
+                println("❌ Error en /sync/push: ${e.message}")
+                e.printStackTrace()
+                ex.respond(500, """{"error":"internal_sync_error"}""")
             }
         }
 

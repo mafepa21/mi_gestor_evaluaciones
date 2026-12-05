@@ -114,7 +114,7 @@ final class LanSyncClient {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 25
+        request.timeoutInterval = 45
         let (data, response) = try await executeDataTask(
             request: request,
             pinnedFingerprint: pinnedFingerprint,

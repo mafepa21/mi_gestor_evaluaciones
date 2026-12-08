@@ -681,8 +681,7 @@ class ModuleRecordsSync(
                 val classId = payload.long("classId") ?: return Outcome.SKIPPED
                 val columnId = payload.text("columnId") ?: return Outcome.SKIPPED
                 val classExists = queries.selectAllClassesIncludingArchived().executeAsList().any { it.id == classId }
-                val columnExists = queries.selectColumnsByClass(classId).executeAsList().any { it.id == columnId }
-                if (!classExists || !columnExists) return Outcome.SKIPPED
+                val columnExists = classExists && queries.selectColumnsByClass(classId).executeAsList().any { it.id == columnId }
 
                 val studentIdsInDb = queries.selectAllStudents().executeAsList().map { it.id }.toSet()
                 val itemIdsInCol = container.notebookInstrumentsRepository
@@ -771,9 +770,16 @@ class ModuleRecordsSync(
                         createdAtEpochMs = payload.long("createdAtEpochMs") ?: updatedAt,
                         updatedAtEpochMs = incomingUpdatedAt,
                     )
-                    // `upsertWebFormInstance` usa INSERT OR REPLACE (dispara ON DELETE CASCADE);
-                    // re-escribimos la unión de hijos inmediatamente después para no perder ninguno.
-                    container.webSubmissionsRepository.saveFormInstance(instance)
+                    // En producción `PRAGMA foreign_keys = 0`, así que también viajan tareas
+                    // históricas cuya columna se borró después. Si las FKs están activas y falta
+                    // el padre, se omite sin marcar fallo de sync.
+                    val saved = runCatching {
+                        container.webSubmissionsRepository.saveFormInstance(instance)
+                    }
+                    if (saved.isFailure) {
+                        if (!classExists || !columnExists) return Outcome.SKIPPED
+                        saved.getOrThrow()
+                    }
                     val mergedAliases = (existingAliases + incomingAliases)
                         .associateBy { it.studentId }
                         .values

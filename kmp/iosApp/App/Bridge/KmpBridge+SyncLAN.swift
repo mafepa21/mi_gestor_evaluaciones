@@ -5576,7 +5576,13 @@ extension KmpBridge {
         let remoteFormIds = await syncWebSubmissionAssetsIfPaired()
         #if os(iOS)
         let localFormIds = Set((try? await container.webSubmissionsRepository.listAllFormInstances().map(\.formInstanceId)) ?? [])
-        if !remoteFormIds.isEmpty && !remoteFormIds.isSubset(of: localFormIds) {
+        let missingIds = remoteFormIds.subtracting(localFormIds)
+        let attemptedKey = "sync.web-form.parity-attempted.v1"
+        let attemptedIds = Set(UserDefaults.standard.stringArray(forKey: attemptedKey) ?? [])
+        let unattemptedMissing = missingIds.subtracting(attemptedIds)
+        if !unattemptedMissing.isEmpty {
+            let updatedAttempted = Array(attemptedIds.union(missingIds)).sorted()
+            UserDefaults.standard.set(updatedAttempted, forKey: attemptedKey)
             await syncNow(reason: "web_submissions_parity", forceFullPull: true, silent: true)
             _ = await syncWebSubmissionAssetsIfPaired()
         }

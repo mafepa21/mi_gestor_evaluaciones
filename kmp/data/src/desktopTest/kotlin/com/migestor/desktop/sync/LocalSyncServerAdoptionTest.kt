@@ -33,6 +33,7 @@ class LocalSyncServerAdoptionTest {
 
 
     private lateinit var tempDbFile: File
+    private lateinit var tempAppDataDir: File
     private lateinit var driver: JdbcSqliteDriver
     private lateinit var container: KmpContainer
     private lateinit var server: LocalSyncServer
@@ -43,16 +44,12 @@ class LocalSyncServerAdoptionTest {
     @Before
     fun setUp() {
         tempDbFile = File.createTempFile("test_desktop_db_", ".db")
+        tempAppDataDir = java.nio.file.Files.createTempDirectory("migestor_adopt_test_").toFile()
         driver = JdbcSqliteDriver("jdbc:sqlite:${tempDbFile.absolutePath}")
         AppDatabase.Schema.create(driver)
         driver.execute(null, "PRAGMA user_version = ${AppDatabase.Schema.version}", 0)
 
         container = KmpContainer(driver)
-
-        // Limpiar posibles archivos de staging previos
-        File(getAppDataPath("pending_adopt.db")).delete()
-        File(getAppDataPath("pending_adopt.json")).delete()
-        File(getAppDataPath("last_adoption.json")).delete()
 
         port = ServerSocket(0).use { it.localPort }
         server = LocalSyncServer(
@@ -60,6 +57,7 @@ class LocalSyncServerAdoptionTest {
             container = container,
             secureStoreServiceName = "com.migestor.sync.test",
             localClientToken = LOCAL_CLIENT_TOKEN,
+            appDataDir = tempAppDataDir,
         )
         server.start()
         server.revokePairing()
@@ -89,9 +87,7 @@ class LocalSyncServerAdoptionTest {
         server.stop()
         driver.close()
         tempDbFile.delete()
-        File(getAppDataPath("pending_adopt.db")).delete()
-        File(getAppDataPath("pending_adopt.json")).delete()
-        File(getAppDataPath("last_adoption.json")).delete()
+        tempAppDataDir.deleteRecursively()
     }
 
     private fun openHttpsConnection(path: String, method: String): HttpsURLConnection {
@@ -167,7 +163,7 @@ class LocalSyncServerAdoptionTest {
         conn.outputStream.use { it.write("fake-body".toByteArray()) }
 
         assertEquals(409, conn.responseCode)
-        assertFalse(File(getAppDataPath("pending_adopt.json")).exists())
+        assertFalse(File(tempAppDataDir, "pending_adopt.json").exists())
     }
 
     @Test
@@ -179,8 +175,8 @@ class LocalSyncServerAdoptionTest {
         conn.outputStream.use { it.write("this is definitely not a sqlite database file".toByteArray()) }
 
         assertEquals(422, conn.responseCode)
-        assertFalse(File(getAppDataPath("pending_adopt.json")).exists())
-        assertFalse(File(getAppDataPath("pending_adopt.db")).exists())
+        assertFalse(File(tempAppDataDir, "pending_adopt.json").exists())
+        assertFalse(File(tempAppDataDir, "pending_adopt.db").exists())
     }
 
     @Test
@@ -200,8 +196,8 @@ class LocalSyncServerAdoptionTest {
 
         assertEquals(200, postConn.responseCode)
 
-        val pendingMarker = File(getAppDataPath("pending_adopt.json"))
-        val pendingDb = File(getAppDataPath("pending_adopt.db"))
+        val pendingMarker = File(tempAppDataDir, "pending_adopt.json")
+        val pendingDb = File(tempAppDataDir, "pending_adopt.db")
 
         assertTrue(pendingMarker.exists())
         assertTrue(pendingDb.exists())
@@ -326,5 +322,34 @@ class LocalSyncServerAdoptionTest {
         assertNotNull(newToken)
         assertEquals("new-ipad-device", json["deviceId"]?.jsonPrimitive?.content)
         assertEquals("new-ipad-device", server.currentSnapshot().pairedDeviceId)
+    }
+
+    @Test
+    fun testServiceUsesIsolatedKeystoreAndDoesNotOverwriteRealAppData() {
+        assertTrue(File(tempAppDataDir, "sync_tls_identity.p12").exists())
+        val realP12 = File(getAppDataPath("sync_tls_identity.p12"))
+        val beforeMtime = if (realP12.exists()) realP12.lastModified() else -1L
+        val beforeBytes = if (realP12.exists()) realP12.readBytes() else null
+
+        val extraPort = ServerSocket(0).use { it.localPort }
+        val extraServer = LocalSyncServer(
+            port = extraPort,
+            container = container,
+            secureStoreServiceName = "com.migestor.sync.test.default-dir",
+        )
+        try {
+            extraServer.start()
+            assertTrue(extraServer.currentSnapshot().fingerprint.isNotBlank())
+        } finally {
+            extraServer.stop()
+        }
+
+        if (beforeBytes != null) {
+            assertTrue(realP12.exists())
+            assertEquals(beforeMtime, realP12.lastModified())
+            assertTrue(beforeBytes.contentEquals(realP12.readBytes()))
+        } else {
+            assertFalse(realP12.exists())
+        }
     }
 }

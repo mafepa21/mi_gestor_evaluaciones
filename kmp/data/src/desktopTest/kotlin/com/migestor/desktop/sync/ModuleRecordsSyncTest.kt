@@ -423,4 +423,39 @@ class ModuleRecordsSyncTest {
         assertEquals(1, mergedAliases.size)
         assertEquals(ipadStudentId, mergedAliases.single().studentId)
     }
+
+    @Test
+    fun tareaWebHistoricaSinColumnaSincronizaConForeignKeysDesactivadasSinFallar() = runTest {
+        val mac = newContainer()
+        val (classId, _) = seed(mac)
+        mac.webSubmissionsRepository.saveFormInstance(
+            com.migestor.shared.repository.WebFormInstance(
+                formInstanceId = "form-orphan-col",
+                classId = classId,
+                columnId = "col-borrada",
+                templateId = null,
+                title = "Tarea histórica",
+                recipientPublicKey = "x25519:pub",
+                privateKeyRef = "llavero://entregas-web/form-orphan-col",
+                publisherPublicKey = "ed25519:pub",
+                expiresAtEpochMs = 90_000L,
+                revoked = false,
+                archived = false,
+                manifestJson = "{}",
+                mode = "self",
+                createdAtEpochMs = 5_000L,
+                updatedAtEpochMs = 5_000L,
+            ),
+        )
+
+        val changes = ModuleRecordsSync(mac, "mac").collect(0L).changes
+            .filter { it.entity == ModuleRecordsSync.WEB_FORM_BUNDLE }
+        assertEquals(1, changes.size)
+
+        val ipad = newContainer()
+        seed(ipad)
+        val ack = ModuleRecordsSync(ipad, "ipad").applyAll(changes)
+        assertEquals(0, ack.failed)
+        assertNotNull(ipad.webSubmissionsRepository.getFormInstance("form-orphan-col"))
+    }
 }

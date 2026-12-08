@@ -281,13 +281,27 @@ class LocalSyncServer(
      * contraseña del enlace.
      */
     private val localClientToken: String? = null,
+    private val appDataDir: File = defaultAppDataDirectory(secureStoreServiceName),
 ) {
     companion object {
         const val DEFAULT_KEYCHAIN_SERVICE = "com.migestor.sync.desktop"
+
+        internal fun isTestServiceName(serviceName: String): Boolean =
+            serviceName.contains("test", ignoreCase = true) || serviceName == "in-memory"
+
+        private fun defaultAppDataDirectory(secureStoreServiceName: String): File {
+            if (isTestServiceName(secureStoreServiceName)) {
+                return java.nio.file.Files.createTempDirectory("migestor-sync-test-").toFile().apply {
+                    deleteOnExit()
+                }
+            }
+            return File(getAppDataPath("sync_tls_identity.p12")).parentFile
+                ?: File(getAppDataPath(""))
+        }
     }
 
-    private val learningSituationDocumentsDirectory = File(getAppDataPath("learning-situations")).apply { mkdirs() }
-    private val webSubmissionsAssetsFile = File(getAppDataPath("web-submissions-assets.json"))
+    private val learningSituationDocumentsDirectory = File(appDataDir, "learning-situations").apply { mkdirs() }
+    private val webSubmissionsAssetsFile = File(appDataDir, "web-submissions-assets.json")
     private val webSubmissionsAssetsLock = Any()
     private val json = Json { ignoreUnknownKeys = true }
     private val sseConnections = java.util.concurrent.CopyOnWriteArrayList<HttpExchange>()
@@ -307,7 +321,7 @@ class LocalSyncServer(
     private var advertisedLanAddress: InetAddress? = null
 
     private val secureStore = DesktopSecureStore(serviceName = secureStoreServiceName)
-    private val tlsIdentity = DesktopTlsIdentity(secureStore)
+    private val tlsIdentity = DesktopTlsIdentity(secureStore, File(appDataDir, "sync_tls_identity.p12"))
     private val pairingPinState = ExpiringPairingPin()
     private val pairingAttemptLimiter = PairingAttemptLimiter()
 
@@ -771,7 +785,8 @@ class LocalSyncServer(
                         return@createContext
                     }
 
-                    val stagingFile = File(getAppDataPath("pending_adopt.db"))
+                    val stagingFile = File(appDataDir, "pending_adopt.db")
+                    stagingFile.parentFile?.mkdirs()
                     stagingFile.writeBytes(bytes)
 
                     val isValid = runCatching {
@@ -804,7 +819,7 @@ class LocalSyncServer(
                         put("digest", JsonPrimitive(clientDigest))
                         put("stagedAtEpochMs", JsonPrimitive(stagedAt))
                     }.toString()
-                    File(getAppDataPath("pending_adopt.json")).writeText(markerJson)
+                    File(appDataDir, "pending_adopt.json").writeText(markerJson)
                     lastAdoptionStatus = "staged"
                     println("[command-center] State: adopt_staged|source=$sourceDeviceId|digest=$clientDigest")
                     ex.respond(200, """{"staged":true}""")
@@ -820,8 +835,8 @@ class LocalSyncServer(
             }
             if (!isAuthorized(ex)) return@createContext
 
-            val pendingFile = File(getAppDataPath("pending_adopt.json"))
-            val lastFile = File(getAppDataPath("last_adoption.json"))
+            val pendingFile = File(appDataDir, "pending_adopt.json")
+            val lastFile = File(appDataDir, "last_adoption.json")
             val currentStatus = when {
                 pendingFile.exists() -> "staged"
                 lastFile.exists() -> {
@@ -1304,9 +1319,9 @@ class LocalSyncServer(
 
 private class DesktopTlsIdentity(
     private val secureStore: DesktopSecureStore,
+    private val keystoreFile: File,
 ) {
     private val keystorePasswordKey = "tls-keystore-password"
-    private val keystoreFile = File(getAppDataPath("sync_tls_identity.p12"))
     private val keyAlias = "migestor-sync"
 
     init {
@@ -1444,7 +1459,7 @@ internal object DesktopKeychainCommand {
 private class DesktopSecureStore(
     private val serviceName: String,
 ) {
-    private val isMemoryOnly = serviceName.contains("test", ignoreCase = true) || serviceName == "in-memory"
+    private val isMemoryOnly = LocalSyncServer.isTestServiceName(serviceName)
     private val memoryStore = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     fun get(key: String): String? {

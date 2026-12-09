@@ -420,10 +420,8 @@ extension KmpBridge {
             )
         }
 
-        let previousToken = syncToken
         let previousHost = pairedSyncHost
         let previousServerId = pairedServerId
-        let previousFingerprint = pairedServerFingerprint
 
         isPairingInFlight = true
         autoSyncLoopTask?.cancel()
@@ -457,13 +455,24 @@ extension KmpBridge {
         pairedSyncHost = normalizedHost
         pairedServerId = result.serverId
         pairedServerFingerprint = result.certificateFingerprint
+        if previousServerId != result.serverId || (previousHost?.isEmpty ?? true) {
+            lastSyncCursorEpochMs = 0
+            UserDefaults.standard.removeObject(forKey: "sync.last.cursor")
+        }
+        // El handshake en el Mac ya rotó el PIN de un solo uso y guardó el nuevo token:
+        // persistimos el vínculo de inmediato para no perderlo aunque el primer full-pull
+        // en una base grande tarde más o sufra un corte puntual de Wi-Fi.
+        persistSyncSecrets()
+        publishSyncState {
+            $0.syncStatusMessage = "Enlazado con \(normalizedHost). Sincronizando datos iniciales…"
+        }
 
         do {
             // Smart Merge al emparejar: primero recogemos y enviamos los cambios
             // pendientes de este dispositivo para que el Mac los evalúe por fecha
             // (Last-Write-Wins) y después descargamos el dataset remoto aplicando
             // solo los registros más recientes en cada apartado.
-            try await runSyncOperationWithTimeout(seconds: 45) {
+            try await runSyncOperationWithTimeout(seconds: 300) {
                 #if os(iOS)
                 await self.enqueueModuleRecordChanges(force: true)
                 #endif
@@ -481,7 +490,6 @@ extension KmpBridge {
                     try? await self.performPushSync(silent: true)
                 }
             }
-            persistSyncSecrets()
             let now = Date()
             lastSuccessfulSyncAt = now
             persistedLastFullPullAt = now
@@ -496,19 +504,18 @@ extension KmpBridge {
                 await self.syncNow(reason: "pairing_refresh", forceFullPull: false, silent: true)
             }
         } catch {
-            syncToken = previousToken
-            pairedSyncHost = previousHost
-            pairedServerId = previousServerId
-            pairedServerFingerprint = previousFingerprint
+            // Conservamos el vínculo ya validado para que la auto-sincronización y
+            // «Igualar dispositivos» puedan completar la transferencia sin pedir otro PIN.
             isPairingInFlight = false
-            restartAutoSyncLoopIfPaired()
-            throw NSError(
-                domain: "Sync",
-                code: -205,
-                userInfo: [
-                    NSLocalizedDescriptionKey: "El desktop respondió al emparejamiento, pero no al primer pull. Verifica que siga abierto y escuchando en la misma LAN. Detalle: \(error.localizedDescription)"
-                ]
-            )
+            startAutoSyncLoop()
+            startSyncEventListenerIfPaired()
+            publishSyncState {
+                $0.syncStatusMessage = "Enlazado con \(normalizedHost). Sincronización inicial en segundo plano (\(error.localizedDescription))."
+            }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.syncNow(reason: "pairing_retry", forceFullPull: true, silent: true)
+            }
         }
     }
 
@@ -676,9 +683,13 @@ extension KmpBridge {
     }
 
     func adoptDataset(from source: SyncAdoptionSource) async throws -> SyncAdoptionOutcome {
-        guard let host = pairedSyncHost, let token = syncToken else {
-            throw NSError(domain: "Sync", code: -401, userInfo: [NSLocalizedDescriptionKey: "Dispositivo no emparejado."])
+        guard let rawHost = pairedSyncHost?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !rawHost.isEmpty,
+              let token = syncToken,
+              !token.isEmpty else {
+            throw NSError(domain: "Sync", code: -401, userInfo: [NSLocalizedDescriptionKey: "Dispositivo no emparejado. Enlaza primero el iPad con el Mac en Sync LAN."])
         }
+        let host = LanSyncClient.normalizeHost(rawHost)
 
         guard let dbURL = getDatabaseURL() else {
             throw NSError(domain: "Sync", code: -500, userInfo: [NSLocalizedDescriptionKey: "No se pudo determinar el directorio de base de datos."])
@@ -834,7 +845,10 @@ extension KmpBridge {
         sinceEpochMsOverride: Int64? = nil,
         refreshAfterApply: Bool
     ) async throws {
-        guard let host = pairedSyncHost, let token = syncToken else {
+        guard let host = pairedSyncHost?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !host.isEmpty,
+              let token = syncToken,
+              !token.isEmpty else {
             throw NSError(domain: "Sync", code: -40, userInfo: [NSLocalizedDescriptionKey: "No hay emparejamiento activo"])
         }
 
@@ -1013,14 +1027,17 @@ extension KmpBridge {
         changes: [LanSyncChange],
         retryFailedBatches: Bool
     ) async throws -> LanSyncBatchedPushResult {
-        guard let token = syncToken, pairedSyncHost != nil else {
+        guard let token = syncToken, !token.isEmpty,
+              let initialHost = pairedSyncHost?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !initialHost.isEmpty else {
             throw NSError(domain: "Sync", code: -41, userInfo: [NSLocalizedDescriptionKey: "No hay emparejamiento activo"])
         }
         return try await LanSyncBatchedPush.run(
             changes: changes,
             retryFailedBatches: retryFailedBatches,
             send: { batch in
-                let host = self.pairedSyncHost ?? ""
+                let currentHost = self.pairedSyncHost?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                let host = currentHost.isEmpty ? initialHost : currentHost
                 do {
                     return try await self.lanSyncClient.push(
                         host: host,

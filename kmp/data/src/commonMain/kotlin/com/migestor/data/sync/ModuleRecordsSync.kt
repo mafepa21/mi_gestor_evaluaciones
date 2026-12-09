@@ -200,12 +200,13 @@ class ModuleRecordsSync(
 
         // Formularios web (instancia + alias + mapa de items + coevaluación + ledger).
         container.webSubmissionsRepository.listAllFormInstances().forEach { instance ->
-            val aliases = container.webSubmissionsRepository.listAliases(instance.formInstanceId)
-            val itemMap = container.webSubmissionsRepository.listItemMap(instance.formInstanceId)
-            val peerTargets = container.webSubmissionsRepository.listPeerTargets(instance.formInstanceId)
             val ledger = container.webSubmissionsRepository.listLedgerForForm(instance.formInstanceId)
             val maxLedgerEpoch = ledger.maxOfOrNull { it.importedAtEpochMs } ?: 0L
             val updatedAt = maxOf(instance.updatedAtEpochMs, instance.createdAtEpochMs, maxLedgerEpoch)
+            if (sinceEpochMs != 0L && updatedAt <= sinceEpochMs) return@forEach
+            val aliases = container.webSubmissionsRepository.listAliases(instance.formInstanceId)
+            val itemMap = container.webSubmissionsRepository.listItemMap(instance.formInstanceId)
+            val peerTargets = container.webSubmissionsRepository.listPeerTargets(instance.formInstanceId)
             emit(WEB_FORM_BUNDLE, instance.formInstanceId, updatedAt, localDeviceId) {
                 webFormBundlePayload(instance, aliases, itemMap, peerTargets, ledger)
             }

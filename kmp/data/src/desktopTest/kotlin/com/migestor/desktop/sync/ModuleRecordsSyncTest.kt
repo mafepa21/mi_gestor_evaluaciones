@@ -458,4 +458,57 @@ class ModuleRecordsSyncTest {
         assertEquals(0, ack.failed)
         assertNotNull(ipad.webSubmissionsRepository.getFormInstance("form-orphan-col"))
     }
+
+    @Test
+    fun collectIncrementalOmiteWebFormBundleSinCambiosYEmiteAlLlegarNuevaEntrega() = runTest {
+        val mac = newContainer()
+        val (classId, studentId) = seed(mac)
+        mac.webSubmissionsRepository.saveFormInstance(
+            com.migestor.shared.repository.WebFormInstance(
+                formInstanceId = "form-inc",
+                classId = classId,
+                columnId = "col-inc",
+                templateId = null,
+                title = "Incremental",
+                recipientPublicKey = "x25519:pub",
+                privateKeyRef = "llavero://entregas-web/form-inc",
+                publisherPublicKey = "ed25519:pub",
+                expiresAtEpochMs = 90_000L,
+                revoked = false,
+                archived = false,
+                manifestJson = "{}",
+                mode = "self",
+                createdAtEpochMs = 5_000L,
+                updatedAtEpochMs = 5_000L,
+            ),
+        )
+        mac.webSubmissionsRepository.saveAliases(
+            "form-inc",
+            listOf(com.migestor.shared.repository.WebAliasEntry("alias-inc", studentId, 5_000L)),
+        )
+
+        val emptyIncremental = ModuleRecordsSync(mac, "mac").collect(5_000L).changes
+            .filter { it.entity == ModuleRecordsSync.WEB_FORM_BUNDLE }
+        assertTrue(emptyIncremental.isEmpty())
+
+        mac.webSubmissionsRepository.recordLedgerEntry(
+            com.migestor.shared.repository.WebLedgerEntry(
+                submissionId = "sub-inc-1",
+                formInstanceId = "form-inc",
+                alias = "alias-inc",
+                studentId = studentId,
+                status = "IMPORTED",
+                rejectReason = null,
+                answerCount = 2,
+                clientSubmittedAtEpochMs = 6_000L,
+                importedAtEpochMs = 7_000L,
+            ),
+        )
+
+        val updatedIncremental = ModuleRecordsSync(mac, "mac").collect(5_000L).changes
+            .filter { it.entity == ModuleRecordsSync.WEB_FORM_BUNDLE }
+        assertEquals(1, updatedIncremental.size)
+        assertTrue(updatedIncremental.single().payload.contains("alias-inc"))
+        assertTrue(updatedIncremental.single().payload.contains("sub-inc-1"))
+    }
 }

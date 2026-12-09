@@ -114,7 +114,7 @@ final class LanSyncClient {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = sinceEpochMs == 0 ? 120 : 45
+        request.timeoutInterval = sinceEpochMs == 0 ? 180 : 45
         let (data, response) = try await executeDataTask(
             request: request,
             pinnedFingerprint: pinnedFingerprint,
@@ -421,7 +421,7 @@ final class LanSyncClient {
         let delegate = PinnedTLSDelegate(pinnedFingerprint: pinnedFingerprint)
         let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = max(30, requestTimeout)
-        config.timeoutIntervalForResource = max(180, requestTimeout * 2)
+        config.timeoutIntervalForResource = max(300, requestTimeout * 2)
         config.waitsForConnectivity = false
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         let session = URLSession(

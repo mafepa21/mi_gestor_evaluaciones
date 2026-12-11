@@ -982,7 +982,7 @@ struct StudentProfilesWorkspaceView: View {
 
                 // Medidas de apoyo (Nivel III/IV, Decreto 104/2018 + Orden 20/2019 CV)
                 PremiumCard.section(title: "Medidas de apoyo", systemImage: "person.text.rectangle.fill") {
-                    VStack(alignment: .leading, spacing: 12) {
+                    LazyVStack(alignment: .leading, spacing: 12) {
                         if supportMeasures.isEmpty {
                             Text("Sin medidas registradas.")
                                 .font(IOSAppStyle.bodyText)
@@ -1003,7 +1003,7 @@ struct StudentProfilesWorkspaceView: View {
 
                 // Tutorías con familias: acta documental de cada entrevista.
                 PremiumCard.section(title: "Tutorías con familias", systemImage: "person.2.wave.2.fill") {
-                    VStack(alignment: .leading, spacing: 12) {
+                    LazyVStack(alignment: .leading, spacing: 12) {
                         if tutoringSessions.isEmpty {
                             Text("Sin entrevistas registradas.")
                                 .font(IOSAppStyle.bodyText)
@@ -1038,7 +1038,7 @@ struct StudentProfilesWorkspaceView: View {
 
                 // Timeline
                 PremiumCard.section(title: "Timeline docente", systemImage: "clock.arrow.circlepath") {
-                    VStack(alignment: .leading, spacing: 8) {
+                    LazyVStack(alignment: .leading, spacing: 8) {
                         if profile.timeline.isEmpty {
                             Text("Todavía no hay registros vinculados.")
                                 .font(IOSAppStyle.bodyText)

@@ -56,12 +56,19 @@ class StudentsManagerViewModel(
             students to classes
         }
         .onEach { (students, classes) ->
-            val studentsWithClasses = students.map { student ->
-                val assigned = classes.filter { schoolClass ->
-                    classesRepository.listStudentsInClass(schoolClass.id)
-                        .any { it.id == student.id }
+            // Query each class once — O(C) DB queries instead of O(S * C)
+            val classesByStudentId = mutableMapOf<Long, MutableList<SchoolClass>>()
+            for (schoolClass in classes) {
+                val enrolledStudents = classesRepository.listStudentsInClass(schoolClass.id)
+                for (enrolled in enrolledStudents) {
+                    classesByStudentId.getOrPut(enrolled.id) { mutableListOf() }.add(schoolClass)
                 }
-                StudentWithClasses(student = student, assignedClasses = assigned)
+            }
+            val studentsWithClasses = students.map { student ->
+                StudentWithClasses(
+                    student = student,
+                    assignedClasses = classesByStudentId[student.id].orEmpty()
+                )
             }
             _state.value = StudentsUiState.Data(
                 studentsWithClasses = studentsWithClasses,

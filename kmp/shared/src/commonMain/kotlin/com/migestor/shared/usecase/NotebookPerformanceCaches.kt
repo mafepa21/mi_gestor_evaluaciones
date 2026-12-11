@@ -112,33 +112,80 @@ class AverageCache(
         }
     }
 
+    private class PreparedAverageColumns(
+        val includedColumnIdsHash: Int,
+        val countingColumns: List<NotebookColumnDefinition>,
+    )
+
+    private fun prepareColumns(columns: List<NotebookColumnDefinition>): PreparedAverageColumns {
+        val visibleColumns = columns.filter { it.visibility == NotebookColumnVisibility.VISIBLE && !it.isHidden }
+        val includedColumnIdsHash = stableHashForAverage(
+            visibleColumns.map { column ->
+                "${column.id}:${column.title}:${column.weight}:${column.countsTowardAverage}:${column.visibility.name}:${column.isHidden}:${column.emptyCellPolicy.name}:${column.type.name}:${column.inputKind.name}:${column.scaleKind.name}:${column.formula}:${column.rubricId}"
+            }
+        )
+        val countingColumns = visibleColumns.filter { it.countsTowardAverage() }
+        return PreparedAverageColumns(
+            includedColumnIdsHash = includedColumnIdsHash,
+            countingColumns = countingColumns,
+        )
+    }
+
+    private fun keyWithPrepared(
+        row: NotebookRow,
+        prepared: PreparedAverageColumns,
+        calculatedValuesByColumnId: Map<String, Double>,
+        numericDrafts: Map<Pair<Long, String>, String>,
+    ): AverageCacheKey {
+        val cellsByColumnId = if (row.persistedCells.isEmpty()) {
+            emptyMap()
+        } else {
+            row.persistedCells.associateBy { it.columnId }
+        }
+        val gradesByColumnId = HashMap<String, com.migestor.shared.domain.Grade>(row.persistedGrades.size * 2)
+        val gradesByEvalId = HashMap<Long, com.migestor.shared.domain.Grade>(row.persistedGrades.size * 2)
+        for (grade in row.persistedGrades) {
+            grade.columnId?.let { if (!gradesByColumnId.containsKey(it)) gradesByColumnId[it] = grade }
+            grade.evaluationId?.let { if (!gradesByEvalId.containsKey(it)) gradesByEvalId[it] = grade }
+        }
+
+        var rev = 1125899906842597L
+        for (column in prepared.countingColumns) {
+            val value = row.gradeValueFor(column, calculatedValuesByColumnId, numericDrafts)
+            val persistedCell = cellsByColumnId[column.id]
+            val persistedGrade = gradesByColumnId[column.id]
+                ?: column.evaluationId?.let { gradesByEvalId[it] }
+
+            rev = rev * 31L + column.id.hashCode()
+            rev = rev * 31L + (column.evaluationId?.hashCode() ?: 0)
+            rev = rev * 31L + (value?.toBits() ?: 0L)
+            rev = rev * 31L + (persistedCell?.displayValue?.hashCode() ?: 0)
+            rev = rev * 31L + (persistedCell?.boolValue?.hashCode() ?: 0)
+            rev = rev * 31L + (persistedCell?.textValue?.hashCode() ?: 0)
+            rev = rev * 31L + (persistedCell?.ordinalValue?.hashCode() ?: 0)
+            rev = rev * 31L + (persistedCell?.trace?.updatedAt?.toEpochMilliseconds() ?: 0L)
+            rev = rev * 31L + (persistedGrade?.value?.toBits() ?: 0L)
+            rev = rev * 31L + (persistedGrade?.rubricSelections?.hashCode() ?: 0)
+            rev = rev * 31L + (persistedGrade?.trace?.updatedAt?.toEpochMilliseconds() ?: 0L)
+        }
+        return AverageCacheKey(
+            studentId = row.student.id,
+            includedColumnIdsHash = prepared.includedColumnIdsHash,
+            valuesRevision = rev,
+        )
+    }
+
     fun key(
         row: NotebookRow,
         columns: List<NotebookColumnDefinition>,
         calculatedValuesByColumnId: Map<String, Double>,
         numericDrafts: Map<Pair<Long, String>, String> = emptyMap(),
     ): AverageCacheKey {
-        val averageColumns = columns.filter { it.visibility == NotebookColumnVisibility.VISIBLE && !it.isHidden }
-        val includedColumnIdsHash = stableHashForAverage(
-            averageColumns.map { column ->
-                "${column.id}:${column.title}:${column.weight}:${column.countsTowardAverage}:${column.visibility.name}:${column.isHidden}:${column.emptyCellPolicy.name}:${column.type.name}:${column.inputKind.name}:${column.scaleKind.name}:${column.formula}:${column.rubricId}"
-            }
-        )
-        val includedColumns = columns
-            .filter { it.visibility == NotebookColumnVisibility.VISIBLE && !it.isHidden && it.countsTowardAverage() }
-            .joinToString("|") { column ->
-                val value = row.gradeValueFor(column, calculatedValuesByColumnId, numericDrafts)
-                val persistedCell = row.persistedCells.firstOrNull { it.columnId == column.id }
-                val persistedGrade = row.persistedGrades.firstOrNull { it.columnId == column.id }
-                    ?: column.evaluationId?.let { evalId ->
-                        row.persistedGrades.firstOrNull { it.evaluationId == evalId }
-                    }
-                "${column.id}:${column.evaluationId}:${value ?: "empty"}:${persistedCell?.displayValue}:${persistedCell?.boolValue}:${persistedCell?.textValue}:${persistedCell?.ordinalValue}:${persistedCell?.trace?.updatedAt}:${persistedGrade?.value}:${persistedGrade?.rubricSelections}:${persistedGrade?.trace?.updatedAt}"
-            }
-        return AverageCacheKey(
-            studentId = row.student.id,
-            includedColumnIdsHash = includedColumnIdsHash,
-            valuesRevision = stableLongHashForAverage(listOf(includedColumns)),
+        return keyWithPrepared(
+            row = row,
+            prepared = prepareColumns(columns),
+            calculatedValuesByColumnId = calculatedValuesByColumnId,
+            numericDrafts = numericDrafts,
         )
     }
 
@@ -149,20 +196,25 @@ class AverageCache(
         numericDrafts: Map<Pair<Long, String>, String> = emptyMap(),
         compute: (NotebookRow, Map<String, Double>) -> NotebookAverageExplanation?,
     ): Map<Long, NotebookAverageExplanation> {
-        return rows.mapNotNull { row ->
+        val prepared = prepareColumns(columns)
+        val result = LinkedHashMap<Long, NotebookAverageExplanation>(rows.size * 2)
+        for (row in rows) {
             val calculatedValues = calculatedValuesByStudentId[row.student.id].orEmpty()
             val explanation = getOrPut(
-                key(
+                keyWithPrepared(
                     row = row,
-                    columns = columns,
+                    prepared = prepared,
                     calculatedValuesByColumnId = calculatedValues,
                     numericDrafts = numericDrafts,
                 )
             ) {
                 compute(row, calculatedValues)
             }
-            explanation?.let { row.student.id to it }
-        }.toMap()
+            if (explanation != null) {
+                result[row.student.id] = explanation
+            }
+        }
+        return result
     }
 }
 

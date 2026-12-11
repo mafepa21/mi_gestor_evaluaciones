@@ -95,10 +95,48 @@ final class KmpBridge: ObservableObject {
     let appleBootstrap: AppleBridgeBootstrap
     let appleImportFacade = AppleImportFacade()
     let notebookViewModel: NotebookViewModel
-    let plannerViewModel: PlannerViewModel
-    let rubricEvaluationViewModel: RubricEvaluationViewModel
-    let rubricBulkEvaluationViewModel: RubricBulkEvaluationViewModel
-    let rubricsViewModel: RubricsViewModel
+    lazy var plannerViewModel: PlannerViewModel = PlannerViewModel(
+        plannerRepo: container.plannerRepository,
+        classRepo: container.classesRepository,
+        weeklyTemplateRepo: container.weeklyTemplateRepository,
+        plannedSessionRepo: container.plannedSessionRepository,
+        generateSessionsFromUD: container.generateSessionsFromUD,
+        scope: MainScope()
+    )
+    lazy var rubricEvaluationViewModel: RubricEvaluationViewModel = {
+        let vm = RubricEvaluationViewModel(
+            rubricsRepository: container.rubricsRepository,
+            studentsRepository: container.studentsRepository,
+            evaluationsRepository: container.evaluationsRepository,
+            gradesRepository: container.gradesRepository,
+            notebookRepository: container.notebookRepository,
+            scope: MainScope()
+        )
+        startRubricEvaluationObserver(vm)
+        return vm
+    }()
+    lazy var rubricBulkEvaluationViewModel: RubricBulkEvaluationViewModel = {
+        let vm = RubricBulkEvaluationViewModel(
+            rubricsRepository: container.rubricsRepository,
+            studentsRepository: container.studentsRepository,
+            notebookRepository: container.notebookRepository,
+            gradesRepository: container.gradesRepository,
+            scope: MainScope()
+        )
+        startRubricBulkEvaluationObserver(vm)
+        return vm
+    }()
+    lazy var rubricsViewModel: RubricsViewModel = {
+        let vm = RubricsViewModel(
+            rubricsRepository: container.rubricsRepository,
+            classesRepository: container.classesRepository,
+            evaluationsRepository: container.evaluationsRepository,
+            notebookRepository: container.notebookRepository,
+            scope: MainScope()
+        )
+        startRubricsObserver(vm)
+        return vm
+    }()
     let lanSyncClient = LanSyncClient()
     let syncEventListener = SyncEventListener()
     let lanSyncDiscovery = LanSyncDiscovery()
@@ -123,6 +161,7 @@ final class KmpBridge: ObservableObject {
     var postSyncRefreshTask: Task<Void, Never>? = nil
     var isPairingInFlight = false
     var isSyncInFlight = false
+    var syncCompletionWaiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     var syncNeedsAnotherPass = false
     var isAppInForeground = true
     var lastLocalMutationAt: Date = .distantPast
@@ -146,14 +185,14 @@ final class KmpBridge: ObservableObject {
         return raw
     }()
     /// Cola de cambios pendientes – persiste en UserDefaults para sobrevivir reinicios.
-    var pendingOutboundChanges: [LanSyncChange] = {
+    lazy var pendingOutboundChanges: [LanSyncChange] = {
         guard let data = UserDefaults.standard.data(forKey: "sync.pending.changes.v2"),
               let decoded = try? JSONDecoder().decode([LanSyncChange].self, from: data)
         else { return [] }
         return decoded
     }()
     var pendingLocalSseChanges: [LanSyncChange] = []
-    var notebookSyncCache: NotebookSyncCache = {
+    lazy var notebookSyncCache: NotebookSyncCache = {
         guard let data = UserDefaults.standard.data(forKey: "sync.notebook.cache.v1"),
               let decoded = try? JSONDecoder().decode(NotebookSyncCache.self, from: data)
         else { return NotebookSyncCache() }
@@ -161,6 +200,8 @@ final class KmpBridge: ObservableObject {
     }()
     lazy var localDeviceId: String = loadOrCreateLocalDeviceId()
     private var didBootstrap = false
+    private var bootstrapTask: Task<Void, Never>? = nil
+    private var observerTasks: [Task<Void, Never>] = []
     private var cancellables = Set<AnyCancellable>()
     private let notebookStateSubject = CurrentValueSubject<NotebookUiState, Never>(NotebookUiStateLoading())
     var cachedNotebookStateIdentity: ObjectIdentifier? = nil
@@ -193,46 +234,14 @@ final class KmpBridge: ObservableObject {
         self.appleBootstrap = AppleBridgeBootstrap.current()
         self.container = appleBootstrap.container
         
-        // Initialize Shared ViewModels
+        // Initialize core NotebookViewModel eagerly; Planner and Rubric ViewModels
+        // are created lazily on first module access to avoid unnecessary startup
+        // queries and flow collectors.
         self.notebookViewModel = NotebookViewModel(
             notebookRepository: container.notebookRepository,
             evaluationsRepository: container.evaluationsRepository,
             rubricsRepository: container.rubricsRepository,
             studentImporter: StudentImporter(),
-            scope: MainScope()
-        )
-
-        self.plannerViewModel = PlannerViewModel(
-            plannerRepo: container.plannerRepository,
-            classRepo: container.classesRepository,
-            weeklyTemplateRepo: container.weeklyTemplateRepository,
-            plannedSessionRepo: container.plannedSessionRepository,
-            generateSessionsFromUD: container.generateSessionsFromUD,
-            scope: MainScope()
-        )
-        
-        self.rubricEvaluationViewModel = RubricEvaluationViewModel(
-            rubricsRepository: container.rubricsRepository,
-            studentsRepository: container.studentsRepository,
-            evaluationsRepository: container.evaluationsRepository,
-            gradesRepository: container.gradesRepository,
-            notebookRepository: container.notebookRepository,
-            scope: MainScope()
-        )
-        
-        self.rubricBulkEvaluationViewModel = RubricBulkEvaluationViewModel(
-            rubricsRepository: container.rubricsRepository,
-            studentsRepository: container.studentsRepository,
-            notebookRepository: container.notebookRepository,
-            gradesRepository: container.gradesRepository,
-            scope: MainScope()
-        )
-        
-        self.rubricsViewModel = RubricsViewModel(
-            rubricsRepository: container.rubricsRepository,
-            classesRepository: container.classesRepository,
-            evaluationsRepository: container.evaluationsRepository,
-            notebookRepository: container.notebookRepository,
             scope: MainScope()
         )
         
@@ -286,6 +295,8 @@ final class KmpBridge: ObservableObject {
         pendingGradeSnapshotTask?.cancel()
         columnGradeSaveDebounceTask?.cancel()
         postSyncRefreshTask?.cancel()
+        bootstrapTask?.cancel()
+        observerTasks.forEach { $0.cancel() }
     }
 
     private static func emptyNotebookStructureState() -> NotebookStructureState {
@@ -429,67 +440,47 @@ final class KmpBridge: ObservableObject {
             }
             .store(in: &cancellables)
         
-        // Observe Notebook Save State
-        Task { @MainActor [weak self] in
+        // Observe Notebook Save State & active split slices
+        // (notebookSelectionState, notebookInspectorState, notebookAverageState are
+        // unused by SwiftUI views and no longer collected to avoid redundant
+        // objectWillChange fan-out on every cell tap/edit.)
+        observerTasks.append(Task { @MainActor [weak self] in
             guard let self else { return }
             let sequence = notebookViewModel.saveState.asAsyncSequence(type: NotebookViewModelSaveState.self)
             for await saveState in sequence {
                 self.notebookSaveState = saveState
             }
-        }
+        })
 
-        Task { @MainActor [weak self] in
+        observerTasks.append(Task { @MainActor [weak self] in
             guard let self else { return }
             let sequence = notebookViewModel.structureState.asAsyncSequence(type: NotebookStructureState.self)
             for await state in sequence {
                 self.notebookStructureState = state
             }
-        }
+        })
 
-        Task { @MainActor [weak self] in
+        observerTasks.append(Task { @MainActor [weak self] in
             guard let self else { return }
             let sequence = notebookViewModel.rowsState.asAsyncSequence(type: NotebookRowsState.self)
             for await state in sequence {
                 self.notebookRowsState = state
             }
-        }
+        })
 
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let sequence = notebookViewModel.selectionState.asAsyncSequence(type: NotebookSelectionState.self)
-            for await state in sequence {
-                self.notebookSelectionState = state
-            }
-        }
-
-        Task { @MainActor [weak self] in
+        observerTasks.append(Task { @MainActor [weak self] in
             guard let self else { return }
             let sequence = notebookViewModel.notebookSaveState.asAsyncSequence(type: NotebookSaveState.self)
             for await state in sequence {
                 self.notebookSplitSaveState = state
             }
-        }
+        })
+    }
 
-        Task { @MainActor [weak self] in
+    private func startRubricEvaluationObserver(_ vm: RubricEvaluationViewModel) {
+        observerTasks.append(Task { @MainActor [weak self] in
             guard let self else { return }
-            let sequence = notebookViewModel.inspectorState.asAsyncSequence(type: NotebookInspectorState.self)
-            for await state in sequence {
-                self.notebookInspectorState = state
-            }
-        }
-
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let sequence = notebookViewModel.averageState.asAsyncSequence(type: NotebookAverageState.self)
-            for await state in sequence {
-                self.notebookAverageState = state
-            }
-        }
-        
-        // Observe Rubric Evaluation State
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let sequence = rubricEvaluationViewModel.uiState.asAsyncSequence(type: RubricEvaluationUiState.self)
+            let sequence = vm.uiState.asAsyncSequence(type: RubricEvaluationUiState.self)
             for await state in sequence {
                 let wasSaveSuccessful = self.rubricEvaluationState.isSaveSuccessful
                 self.rubricEvaluationState = state
@@ -500,12 +491,13 @@ final class KmpBridge: ObservableObject {
                     }
                 }
             }
-        }
-        
-        // Observe Rubric Bulk Evaluation State
-        Task { @MainActor [weak self] in
+        })
+    }
+
+    private func startRubricBulkEvaluationObserver(_ vm: RubricBulkEvaluationViewModel) {
+        observerTasks.append(Task { @MainActor [weak self] in
             guard let self else { return }
-            let sequence = rubricBulkEvaluationViewModel.uiState.asAsyncSequence(type: BulkRubricEvaluationUiState.self)
+            let sequence = vm.uiState.asAsyncSequence(type: BulkRubricEvaluationUiState.self)
             for await state in sequence {
                 let wasSaveSuccessful = self.bulkRubricEvaluationState?.isSaveSuccessful ?? false
                 self.bulkRubricEvaluationState = state
@@ -515,20 +507,35 @@ final class KmpBridge: ObservableObject {
                     }
                 }
             }
-        }
+        })
+    }
 
-        // Observe Rubrics Builder/Bank State
-        Task { @MainActor [weak self] in
+    private func startRubricsObserver(_ vm: RubricsViewModel) {
+        observerTasks.append(Task { @MainActor [weak self] in
             guard let self else { return }
-            let sequence = rubricsViewModel.uiState.asAsyncSequence(type: RubricUiState.self)
+            let sequence = vm.uiState.asAsyncSequence(type: RubricUiState.self)
             for await state in sequence {
                 self.rubricsUiState = state
                 self.rubrics = state.savedRubrics
             }
-        }
+        })
     }
 
     func bootstrap() async {
+        if let existingTask = bootstrapTask {
+            await existingTask.value
+            return
+        }
+        guard !didBootstrap else { return }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.performBootstrap()
+        }
+        bootstrapTask = task
+        await task.value
+    }
+
+    private func performBootstrap() async {
         guard !didBootstrap else { return }
         didBootstrap = true
         do {
@@ -551,6 +558,7 @@ final class KmpBridge: ObservableObject {
             status = appleBootstrap.connectedStatusText
         } catch {
             didBootstrap = false
+            bootstrapTask = nil
             status = "Error: \(error.localizedDescription)"
             hasCompletedBootstrap = true
             return

@@ -1360,6 +1360,9 @@ extension KmpBridge {
         if let cached = gradeOnTenFormatCache[rawValue] {
             return cached
         }
+        if gradeOnTenFormatCache.count >= 2_000 {
+            gradeOnTenFormatCache.removeAll(keepingCapacity: true)
+        }
         let trimmed = rawValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else {
             gradeOnTenFormatCache[rawValue] = ""

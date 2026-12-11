@@ -208,7 +208,7 @@ struct AppleAIPreviewSheet: View {
 }
 
 struct AppleAIHistoryPanel: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
     @State private var totals: [AIAuditUseCaseTotal] = []
     @State private var failures: [AIAuditEvent] = []
     @State private var isLoading = false

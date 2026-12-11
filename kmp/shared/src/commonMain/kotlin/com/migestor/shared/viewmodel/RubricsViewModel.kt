@@ -95,24 +95,26 @@ class RubricsViewModel(
 
     init {
         scope.launch {
-            classesRepository.observeClasses().collect { classes ->
-                _uiState.update { it.copy(allClasses = classes) }
-                refreshUsageSummaries()
-            }
-        }
-        scope.launch {
-            rubricsRepository.observeRubrics().collect { rubrics ->
-                _uiState.update { state ->
-                    val selectedId = state.selectedWorkspaceRubricId
-                    val nextSelection = when {
-                        rubrics.isEmpty() -> null
-                        selectedId != null && rubrics.any { it.rubric.id == selectedId } -> selectedId
-                        else -> rubrics.first().rubric.id
+            kotlinx.coroutines.flow.combine(
+                classesRepository.observeClasses(),
+                rubricsRepository.observeRubrics()
+            ) { classes, rubrics -> classes to rubrics }
+                .collect { (classes, rubrics) ->
+                    _uiState.update { state ->
+                        val selectedId = state.selectedWorkspaceRubricId
+                        val nextSelection = when {
+                            rubrics.isEmpty() -> null
+                            selectedId != null && rubrics.any { it.rubric.id == selectedId } -> selectedId
+                            else -> rubrics.first().rubric.id
+                        }
+                        state.copy(
+                            allClasses = classes,
+                            savedRubrics = rubrics,
+                            selectedWorkspaceRubricId = nextSelection
+                        )
                     }
-                    state.copy(savedRubrics = rubrics, selectedWorkspaceRubricId = nextSelection)
+                    refreshUsageSummaries()
                 }
-                refreshUsageSummaries()
-            }
         }
         // Initialize with 3 dummy criteria and 3 levels each as per the design
         resetBuilder()
@@ -846,33 +848,39 @@ class RubricsViewModel(
 
                 _uiState.update { it.copy(isUsageLoading = true) }
 
+                // Fetch class evaluations once per class — O(C) queries instead of O(R * C)
+                val usagesByRubricId = mutableMapOf<Long, MutableList<RubricEvaluationUsage>>()
+                for (schoolClass in currentState.allClasses) {
+                    val classEvaluations = evaluationsRepository.listClassEvaluations(schoolClass.id)
+                    for (evaluation in classEvaluations) {
+                        val rubricId = evaluation.rubricId ?: continue
+                        usagesByRubricId.getOrPut(rubricId) { mutableListOf() }.add(
+                            RubricEvaluationUsage(
+                                classId = schoolClass.id,
+                                className = schoolClass.name,
+                                evaluationId = evaluation.id,
+                                evaluationName = evaluation.name,
+                                evaluationType = evaluation.type,
+                                weight = evaluation.weight
+                            )
+                        )
+                    }
+                }
+
                 val summaries = currentState.savedRubrics.associate { rubricDetail ->
-                    val usages = currentState.allClasses
-                        .flatMap { schoolClass ->
-                            evaluationsRepository
-                                .listClassEvaluations(schoolClass.id)
-                                .filter { it.rubricId == rubricDetail.rubric.id }
-                                .map { evaluation ->
-                                    RubricEvaluationUsage(
-                                        classId = schoolClass.id,
-                                        className = schoolClass.name,
-                                        evaluationId = evaluation.id,
-                                        evaluationName = evaluation.name,
-                                        evaluationType = evaluation.type,
-                                        weight = evaluation.weight
-                                    )
-                                }
-                        }
-                        .sortedWith(
+                    val usages = usagesByRubricId[rubricDetail.rubric.id]
+                        ?.sortedWith(
                             compareBy<RubricEvaluationUsage> { it.className.lowercase() }
                                 .thenBy { it.evaluationName.lowercase() }
                         )
+                        ?: emptyList()
 
+                    val distinctClassNames = usages.map { it.className }.distinct().sorted()
                     rubricDetail.rubric.id to RubricUsageSummary(
                         rubricId = rubricDetail.rubric.id,
-                        classCount = usages.map { it.className }.distinct().size,
+                        classCount = distinctClassNames.size,
                         evaluationCount = usages.size,
-                        linkedClassNames = usages.map { it.className }.distinct().sorted(),
+                        linkedClassNames = distinctClassNames,
                         evaluationUsages = usages
                     )
                 }

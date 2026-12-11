@@ -1270,7 +1270,13 @@ class NotebookViewModel(
     fun moveToPreviousStudent(studentIndex: Int, columnId: String) {
         if (studentIndex > 0) {
             _activeCell.value = ActiveCell(studentIndex - 1, columnId)
-            updateDataState { it.copy(activeCell = _activeCell.value) }
+            updateDataStateWithoutAverages { it.copy(activeCell = _activeCell.value) }
+        }
+    }
+
+    private fun updateDataStateWithoutAverages(transform: (NotebookUiState.Data) -> NotebookUiState.Data) {
+        _state.update { currentState ->
+            if (currentState is NotebookUiState.Data) transform(currentState) else currentState
         }
     }
 

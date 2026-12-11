@@ -166,6 +166,7 @@ CREATE TABLE IF NOT EXISTS grades (
 CREATE INDEX IF NOT EXISTS idx_grades_class_student ON grades(class_id, student_id);
 CREATE INDEX IF NOT EXISTS idx_grades_class_column ON grades(class_id, column_id);
 CREATE INDEX IF NOT EXISTS idx_grades_evaluation ON grades(evaluation_id);
+CREATE INDEX IF NOT EXISTS idx_grades_student ON grades(student_id);
 
 CREATE TABLE IF NOT EXISTS rubric_assessments (
     student_id INTEGER NOT NULL,
@@ -183,6 +184,7 @@ CREATE TABLE IF NOT EXISTS rubric_assessments (
     FOREIGN KEY (criterion_id) REFERENCES rubric_criteria(id) ON DELETE CASCADE,
     FOREIGN KEY (level_id) REFERENCES rubric_levels(id) ON DELETE CASCADE
 );
+CREATE INDEX IF NOT EXISTS idx_rubric_assessments_eval_student ON rubric_assessments(evaluation_id, student_id);
 
 CREATE TABLE IF NOT EXISTS attendance (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -205,6 +207,7 @@ CREATE TABLE IF NOT EXISTS attendance (
 );
 CREATE INDEX IF NOT EXISTS idx_attendance_class_date_student ON attendance(class_id, date_epoch_ms DESC, student_id);
 CREATE INDEX IF NOT EXISTS idx_attendance_class_student_date ON attendance(class_id, student_id, date_epoch_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_attendance_student_date ON attendance(student_id, date_epoch_ms DESC);
 
 -- Medidas de respuesta educativa (Nivel III/IV, Decreto 104/2018 + Orden 20/2019 CV).
 -- Cuelga del alumno global (no del curso escolar): una medida NEE/NESE no se archiva
@@ -347,6 +350,7 @@ CREATE INDEX IF NOT EXISTS idx_student_enrollments_year_class
 ON student_enrollments(academic_year_id, class_id, status);
 CREATE INDEX IF NOT EXISTS idx_student_enrollments_student_year
 ON student_enrollments(student_id, academic_year_id);
+CREATE INDEX IF NOT EXISTS idx_student_enrollments_class_status ON student_enrollments(class_id, status);
 
 -- Tombstones genéricos para la sincronización LAN: registran cuándo se borró
 -- por última vez una entidad (entity + entity_id, el mismo par que viaja en
@@ -518,6 +522,7 @@ CREATE TABLE IF NOT EXISTS incidents (
 );
 CREATE INDEX IF NOT EXISTS idx_incidents_class_date ON incidents(class_id, date_epoch_ms DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_incidents_class_student_date ON incidents(class_id, student_id, date_epoch_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_incidents_date ON incidents(date_epoch_ms DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS calendar_events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -536,6 +541,8 @@ CREATE TABLE IF NOT EXISTS calendar_events (
     sync_version INTEGER NOT NULL DEFAULT 0,
     FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE SET NULL
 );
+CREATE INDEX IF NOT EXISTS idx_calendar_events_start ON calendar_events(start_epoch_ms);
+CREATE INDEX IF NOT EXISTS idx_calendar_events_class_start ON calendar_events(class_id, start_epoch_ms);
 
 CREATE TABLE IF NOT EXISTS configuration_templates (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -731,6 +738,7 @@ CREATE TABLE IF NOT EXISTS notebook_cell_entries (
     FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_notebook_cell_entries_column ON notebook_cell_entries(column_id);
+CREATE INDEX IF NOT EXISTS idx_notebook_cell_entries_student ON notebook_cell_entries(student_id);
 
 CREATE TABLE IF NOT EXISTS notebook_instrument_templates (
     id TEXT NOT NULL PRIMARY KEY,
@@ -2175,6 +2183,7 @@ CREATE TABLE IF NOT EXISTS notebook_columns (
 );
 CREATE INDEX IF NOT EXISTS idx_columns_class ON notebook_columns(class_id);
 CREATE INDEX IF NOT EXISTS idx_columns_class_category ON notebook_columns(class_id, category_id, sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_columns_evaluation ON notebook_columns(evaluation_id);
 
 CREATE TABLE IF NOT EXISTS notebook_column_categories (
     id                  TEXT NOT NULL PRIMARY KEY,

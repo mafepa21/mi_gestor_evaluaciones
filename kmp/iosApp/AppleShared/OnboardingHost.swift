@@ -14,7 +14,7 @@ struct OnboardingHostModifier: ViewModifier {
     /// Explícito y no por `@EnvironmentObject`: la shell de macOS trabaja con
     /// el `KmpBridge` de su `MacAppSessionController`, que no es la instancia
     /// que hay en el entorno. Cada shell pasa el suyo.
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
     @ObservedObject private var store = OnboardingStore.shared
 
     /// Cómo lleva este shell al usuario a un módulo concreto. `.courses` debe

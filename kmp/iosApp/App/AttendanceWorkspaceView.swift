@@ -617,7 +617,7 @@ struct AttendanceWorkspaceView: View {
                     .padding(.top, 4)
 
                 ScrollView(.horizontal) {
-                    VStack(alignment: .leading, spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 0) {
                             weekCellHeader("Alumno", width: 220)
                             ForEach(monthDates, id: \.self) { date in
@@ -626,7 +626,7 @@ struct AttendanceWorkspaceView: View {
                         }
 
                         ForEach(visibleHistoryRows, id: \.id) { student in
-                            HStack(spacing: 0) {
+                            LazyHStack(spacing: 0) {
                                 Button {
                                     historySelection = nil
                                     selectedStudentId = student.id

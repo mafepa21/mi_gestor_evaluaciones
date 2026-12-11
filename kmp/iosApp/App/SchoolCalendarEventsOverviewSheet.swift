@@ -4,7 +4,7 @@ import MiGestorKit
 /// Hoja para consultar todos los hitos oficiales del curso (evaluaciones, salidas,
 /// festivos y claustro) importados en el calendario escolar.
 struct SchoolCalendarEventsOverviewSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
     let onClose: () -> Void
 
     @State private var allEvents: [CalendarEvent] = []

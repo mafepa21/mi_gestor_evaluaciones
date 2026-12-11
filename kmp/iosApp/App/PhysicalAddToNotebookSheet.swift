@@ -7,7 +7,8 @@ struct PhysicalAddToNotebookSheet: View {
     let snapshot: PhysicalTestsHomeSnapshot
     let onDone: (String) -> Void
 
-    @EnvironmentObject private var bridge: KmpBridge
+    @Environment(\.kmpBridgeReference) private var bridgeReference
+    private var bridge: KmpBridge { bridgeReference! }
     @Environment(\.dismiss) private var dismiss
 
     @State private var classId: Int64?

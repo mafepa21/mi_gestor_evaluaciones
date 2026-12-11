@@ -251,6 +251,6 @@ class EvaluationSessionRepositorySqlDelightTest {
                 "SELECT name FROM sqlite_master WHERE type = 'index' AND name LIKE 'idx_evaluation_session%' ORDER BY name",
             ),
         )
-        assertEquals(54L, AppDatabase.Schema.version)
+        assertEquals(55L, AppDatabase.Schema.version)
     }
 }

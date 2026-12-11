@@ -638,9 +638,9 @@ class DashboardOperationalRepositoryDefault(
         }
     }
 
-    override suspend fun executeQuickAction(command: QuickActionCommand): QuickActionResult {
+    override suspend fun executeQuickAction(command: QuickActionCommand): QuickActionResult = withContext(Dispatchers.Default) {
         val nowMs = Clock.System.now().toEpochMilliseconds()
-        return when (command.type) {
+        when (command.type) {
             QuickActionType.PASS_LIST -> {
                 val students = classesRepository.listStudentsInClass(command.classId)
                 val status = command.attendanceStatus ?: "presente"
@@ -674,9 +674,9 @@ class DashboardOperationalRepositoryDefault(
 
             QuickActionType.QUICK_EVALUATION -> {
                 val evaluationId = command.evaluationId
-                    ?: return QuickActionResult(success = false, message = "Falta evaluationId")
+                    ?: return@withContext QuickActionResult(success = false, message = "Falta evaluationId")
                 val studentId = command.studentId
-                    ?: return QuickActionResult(success = false, message = "Falta studentId")
+                    ?: return@withContext QuickActionResult(success = false, message = "Falta studentId")
                 gradesRepository.upsertGrade(
                     classId = command.classId,
                     studentId = studentId,

@@ -31,7 +31,7 @@ class WorkGroupHistoryRepositorySqlDelightTest {
             driver.execute(null, "DROP TABLE work_group_history_snapshots", 0)
             AppDatabase.Schema.migrate(driver, 53, 54)
             AppDatabase.Schema.migrate(driver, 53, 54)
-            assertEquals(54L, AppDatabase.Schema.version)
+            assertEquals(55L, AppDatabase.Schema.version)
         } finally {
             driver.close()
         }

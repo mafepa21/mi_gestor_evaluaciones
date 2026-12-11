@@ -138,6 +138,66 @@ internal fun JdbcSqliteDriver.createLegacyPerformanceIndexTables() {
             evaluation_id INTEGER NOT NULL
         )
         """,
+        """
+        CREATE TABLE IF NOT EXISTS grades (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            class_id INTEGER NOT NULL,
+            student_id INTEGER NOT NULL,
+            column_id TEXT NOT NULL,
+            evaluation_id INTEGER
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS rubric_assessments (
+            student_id INTEGER NOT NULL,
+            evaluation_id INTEGER NOT NULL,
+            criterion_id INTEGER NOT NULL,
+            level_id INTEGER NOT NULL,
+            created_at_epoch_ms INTEGER NOT NULL,
+            PRIMARY KEY (student_id, evaluation_id, criterion_id)
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS calendar_events (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            class_id INTEGER,
+            title TEXT NOT NULL,
+            start_epoch_ms INTEGER NOT NULL,
+            end_epoch_ms INTEGER NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS notebook_columns (
+            id TEXT NOT NULL PRIMARY KEY,
+            class_id INTEGER NOT NULL,
+            evaluation_id INTEGER
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS session_journal_individual_note (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            journal_id INTEGER NOT NULL,
+            student_id INTEGER
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS session_journal_action (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            journal_id INTEGER NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS session_journal_media (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            journal_id INTEGER NOT NULL
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS session_journal_link (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            journal_id INTEGER NOT NULL
+        )
+        """,
     ).forEach { sql ->
         execute(null, sql.trimIndent(), 0)
     }

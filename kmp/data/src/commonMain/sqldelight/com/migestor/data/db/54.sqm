@@ -1,0 +1,19 @@
+-- Migración 54: índices de rendimiento para eliminar full-table scans en perfiles de alumnado,
+-- diarios de sesión, evaluaciones de rúbrica, matrículas, columnas, incidencias y calendario.
+-- Solo aditiva (CREATE INDEX IF NOT EXISTS). El DDL coincide letra por letra con AppDatabase.sq y Planner.sq.
+
+CREATE INDEX IF NOT EXISTS idx_grades_student ON grades(student_id);
+CREATE INDEX IF NOT EXISTS idx_rubric_assessments_eval_student ON rubric_assessments(evaluation_id, student_id);
+CREATE INDEX IF NOT EXISTS idx_attendance_student_date ON attendance(student_id, date_epoch_ms DESC);
+CREATE INDEX IF NOT EXISTS idx_student_enrollments_class_status ON student_enrollments(class_id, status);
+CREATE INDEX IF NOT EXISTS idx_incidents_date ON incidents(date_epoch_ms DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_calendar_events_start ON calendar_events(start_epoch_ms);
+CREATE INDEX IF NOT EXISTS idx_calendar_events_class_start ON calendar_events(class_id, start_epoch_ms);
+CREATE INDEX IF NOT EXISTS idx_notebook_cell_entries_student ON notebook_cell_entries(student_id);
+CREATE INDEX IF NOT EXISTS idx_columns_evaluation ON notebook_columns(evaluation_id);
+
+CREATE INDEX IF NOT EXISTS idx_session_journal_note_journal ON session_journal_individual_note(journal_id);
+CREATE INDEX IF NOT EXISTS idx_session_journal_note_student ON session_journal_individual_note(student_id);
+CREATE INDEX IF NOT EXISTS idx_session_journal_action_journal ON session_journal_action(journal_id);
+CREATE INDEX IF NOT EXISTS idx_session_journal_media_journal ON session_journal_media(journal_id);
+CREATE INDEX IF NOT EXISTS idx_session_journal_link_journal ON session_journal_link(journal_id);

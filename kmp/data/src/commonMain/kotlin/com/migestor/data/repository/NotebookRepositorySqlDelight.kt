@@ -436,11 +436,11 @@ class NotebookRepositorySqlDelight(
         notebookConfigRepository.replaceWorkGroups(classId, tabId, groups, clearExisting)
     }
 
-    override suspend fun deleteColumn(columnId: String) {
+    override suspend fun deleteColumn(columnId: String) = withContext(Dispatchers.Default) {
         val columnRow = db.appDatabaseQueries.selectColumnById(columnId).executeAsOneOrNull()
         if (columnRow?.is_locked == 1L) {
             println("NotebookRepositorySqlDelight.deleteColumn skipped locked columnId=$columnId")
-            return
+            return@withContext
         }
         val evaluationIdFromId = columnId.takeIf { it.startsWith("eval_") }
             ?.removePrefix("eval_")
@@ -455,13 +455,17 @@ class NotebookRepositorySqlDelight(
         val classId = columnRow?.class_id
         // Invalidar caché antes de eliminar datos.
         classId?.let { invalidateCache(it) } ?: sheetCache.clear()
-        columnIdsToDelete.forEach { id ->
-            if (classId != null) {
-                db.appDatabaseQueries.deleteGradesByClassAndColumnId(classId, id)
-            } else {
-                db.appDatabaseQueries.deleteGradesByColumnId(id)
+        db.transaction {
+            columnIdsToDelete.forEach { id ->
+                if (classId != null) {
+                    db.appDatabaseQueries.deleteGradesByClassAndColumnId(classId, id)
+                } else {
+                    db.appDatabaseQueries.deleteGradesByColumnId(id)
+                }
+                db.appDatabaseQueries.deleteNotebookCellsByColumnId(id)
             }
-            db.appDatabaseQueries.deleteNotebookCellsByColumnId(id)
+        }
+        columnIdsToDelete.forEach { id ->
             notebookConfigRepository.deleteColumn(id)
         }
 
@@ -498,13 +502,13 @@ class NotebookRepositorySqlDelight(
         )
     }
 
-    override suspend fun deleteColumnCategory(classId: Long, categoryId: String, preserveColumns: Boolean) {
+    override suspend fun deleteColumnCategory(classId: Long, categoryId: String, preserveColumns: Boolean) = withContext(Dispatchers.Default) {
         if (!preserveColumns) {
             db.appDatabaseQueries.selectColumnsByCategory(classId, categoryId).executeAsList()
                 .filter { it.is_locked != 1L }
                 .forEach { row ->
                     deleteColumn(row.id)
-            }
+                }
         }
         notebookConfigRepository.deleteColumnCategory(classId, categoryId, preserveColumns = preserveColumns)
     }

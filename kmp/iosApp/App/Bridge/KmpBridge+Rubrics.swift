@@ -142,7 +142,6 @@ extension KmpBridge {
             return .closed
         }
 
-        refreshCurrentNotebook()
         if context.classId > 0 {
             scheduleNotebookSnapshotSync(forClassId: context.classId)
         }
@@ -150,7 +149,7 @@ extension KmpBridge {
         if let nextStudentId = rubricEvaluationCoordinator.advance(visibleStudentIds: visibleStudentIds),
            let nextContext = rubricEvaluationCoordinator.context {
             rubricEvaluationState = RubricEvaluationUiState.companion.default()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
                 guard let self else { return }
                 self.openRubricEvaluationFromNotebook(
                     studentId: nextStudentId,
@@ -170,6 +169,7 @@ extension KmpBridge {
             remainingCount: 0
         )
         closeRubricEvaluation()
+        refreshCurrentNotebook()
         return .completed(summary)
     }
 
@@ -203,16 +203,14 @@ extension KmpBridge {
         emitNotebookRefresh: Bool = true,
         onSuccess: @escaping () -> Void = {}
     ) {
-        rubricEvaluationViewModel.save(manual: manual, emitNotebookRefresh: emitNotebookRefresh) { [weak self] in
+        // Durante avance automático basta con RubricEvaluationBus para reflejar la nota
+        // en memoria; la recarga completa del cuaderno se hace una sola vez al terminar.
+        let effectiveEmitRefresh = emitNotebookRefresh && !isNotebookRubricAutoAdvanceActive
+        rubricEvaluationViewModel.save(manual: manual, emitNotebookRefresh: effectiveEmitRefresh) { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
                 if emitNotebookRefresh {
                     self.lastNotebookAggregateSignature = nil
-                    // Sin avance automático, el observador de `rubricEvaluationState` en
-                    // `KmpBridge.swift` ya recarga al ver `isSaveSuccessful`: no repetirlo.
-                    if self.isNotebookRubricAutoAdvanceActive {
-                        self.refreshCurrentNotebook()
-                    }
                     if let classId = self.notebookViewModel.currentClassId?.int64Value {
                         self.scheduleNotebookSnapshotSync(forClassId: classId)
                     }
@@ -434,6 +432,14 @@ extension KmpBridge {
     
     func bulkSelectLevel(studentId: Int64, criterionId: Int64, levelId: Int64) {
         rubricBulkEvaluationViewModel.selectLevel(studentId: studentId, criterionId: criterionId, levelId: levelId)
+    }
+
+    func bulkSelectLevelForStudents(studentIds: [Int64], criterionId: Int64, levelId: Int64) {
+        rubricBulkEvaluationViewModel.selectLevelForStudents(
+            studentIds: studentIds.map { KotlinLong(value: $0) },
+            criterionId: criterionId,
+            levelId: levelId
+        )
     }
     
     func bulkSelectedLevelId(studentId: Int64, criterionId: Int64) -> Int64? {

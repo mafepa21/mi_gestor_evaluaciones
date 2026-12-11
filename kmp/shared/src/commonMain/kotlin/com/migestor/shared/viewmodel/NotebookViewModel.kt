@@ -25,6 +25,7 @@ class NotebookViewModel(
     private val rubricsRepository: RubricsRepository,
     private val studentImporter: StudentImporter = StudentImporter(),
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val offloadComputationToBackground: Boolean = false,
 ) {
     private val _numericDrafts = MutableStateFlow<Map<Pair<Long, String>, String>>(emptyMap())
     private val _textDrafts = MutableStateFlow<Map<Pair<Long, String>, String>>(emptyMap())
@@ -171,6 +172,7 @@ class NotebookViewModel(
     val isReactiveReloadPaused: Boolean get() = _reactiveReloadPaused.value
     private val workGroupWriteMutex = kotlinx.coroutines.sync.Mutex()
     private var workGroupReloadJob: Job? = null
+    private var activeWorkGroupWrites = 0
 
     private fun loadInitialData() {
         // Placeholder for initial data loading if needed
@@ -183,6 +185,9 @@ class NotebookViewModel(
                     _reloadPendingWhilePaused.value = true
                     return@collect
                 }
+                if (activeWorkGroupWrites > 0 || workGroupReloadJob?.isActive == true) {
+                    return@collect
+                }
                 activeClassId?.let { selectClass(it, force = true) }
             }
         }
@@ -191,6 +196,10 @@ class NotebookViewModel(
     private fun observeRubricEvaluationEvents() {
         scope.launch {
             RubricEvaluationBus.events.collect { event ->
+                if (_reactiveReloadPaused.value) {
+                    _reloadPendingWhilePaused.value = true
+                    return@collect
+                }
                 val columnId = event.columnId ?: return@collect
                 
                 _state.update { currentState ->
@@ -335,7 +344,14 @@ class NotebookViewModel(
                 if (loadGeneration != myGeneration) return@launch
                 val currentData = _state.value as? NotebookUiState.Data
                 cachedEvaluations = evaluations
-                val freshDataState = buildDataState(snapshot, evaluations, currentData)
+                val freshDataState = if (offloadComputationToBackground) {
+                    withContext(Dispatchers.Default) {
+                        buildDataState(snapshot, evaluations, currentData)
+                    }
+                } else {
+                    buildDataState(snapshot, evaluations, currentData)
+                }
+                if (loadGeneration != myGeneration) return@launch
 
                 // Si hay un dirty en curso (usuario editando), preservar sus drafts
                 // para no pisar valores que aún no han disparado su guardado.
@@ -399,7 +415,14 @@ class NotebookViewModel(
                         val evaluations = evaluationsRepository.listClassEvaluations(classId)
                         if (loadGeneration != myGeneration) return@onEach
                         cachedEvaluations = evaluations
-                        val freshState = buildDataState(updatedSnapshot, evaluations, currentState)
+                        val freshState = if (offloadComputationToBackground) {
+                            withContext(Dispatchers.Default) {
+                                buildDataState(updatedSnapshot, evaluations, currentState)
+                            }
+                        } else {
+                            buildDataState(updatedSnapshot, evaluations, currentState)
+                        }
+                        if (loadGeneration != myGeneration) return@onEach
 
                         // Preservar los drafts del usuario si está en medio de una edición.
                         // Esto evita que el eco de nuestras propias escrituras en DB pise
@@ -2054,16 +2077,21 @@ class NotebookViewModel(
             ?: return
         // Estado local inmediato: el tablero no espera a la recarga completa del cuaderno.
         applyWorkGroupMembershipLocally(resolvedTabId, groupId, studentIds, classId)
+        activeWorkGroupWrites += 1
         scope.launch {
-            // Serializa los guardados para que una ráfaga de arrastres conserve el orden.
-            workGroupWriteMutex.withLock {
-                if (groupId == null) {
-                    notebookRepository.clearStudentsFromWorkGroup(classId, resolvedTabId, studentIds)
-                } else {
-                    notebookRepository.assignStudentsToWorkGroup(classId, resolvedTabId, groupId, studentIds)
+            try {
+                // Serializa los guardados para que una ráfaga de arrastres conserve el orden.
+                workGroupWriteMutex.withLock {
+                    if (groupId == null) {
+                        notebookRepository.clearStudentsFromWorkGroup(classId, resolvedTabId, studentIds)
+                    } else {
+                        notebookRepository.assignStudentsToWorkGroup(classId, resolvedTabId, groupId, studentIds)
+                    }
                 }
+                scheduleWorkGroupReload(classId)
+            } finally {
+                activeWorkGroupWrites = (activeWorkGroupWrites - 1).coerceAtLeast(0)
             }
-            scheduleWorkGroupReload(classId)
         }
     }
 
@@ -2094,9 +2122,17 @@ class NotebookViewModel(
 
     /** Una sola recarga completa tras una ráfaga de cambios de grupo (cada nuevo cambio reinicia la espera). */
     private fun scheduleWorkGroupReload(classId: Long) {
+        if (_reactiveReloadPaused.value) {
+            _reloadPendingWhilePaused.value = true
+            return
+        }
         workGroupReloadJob?.cancel()
         workGroupReloadJob = scope.launch {
             delay(WORK_GROUP_RELOAD_DEBOUNCE_MS)
+            if (_reactiveReloadPaused.value) {
+                _reloadPendingWhilePaused.value = true
+                return@launch
+            }
             if (activeClassId == classId) selectClass(classId, force = true)
         }
     }

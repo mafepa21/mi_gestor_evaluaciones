@@ -133,15 +133,12 @@ extension KmpBridge {
         columnGradeSaveDebounceTask?.cancel()
         columnGradeSaveDebounceTask = nil
         guard let pending = pendingDebouncedColumnGrade else {
-            invalidateNotebookCellValueIndexCache()
             return
         }
         guard pending.studentId == studentId else {
-            invalidateNotebookCellValueIndexCache()
             return
         }
         if let columnId, pending.column.id != columnId {
-            invalidateNotebookCellValueIndexCache()
             return
         }
         pendingDebouncedColumnGrade = nil
@@ -180,7 +177,6 @@ extension KmpBridge {
         value: String
     ) {
         notebookViewModel.saveColumnGrade(studentId: studentId, column: column, value: value)
-        invalidateNotebookCellValueIndexCache()
         if let classId = notebookViewModel.currentClassId?.int64Value {
             scheduleEditedNotebookValueSync(classId: classId, studentId: studentId, column: column, value: value)
         }
@@ -280,7 +276,7 @@ extension KmpBridge {
         let studentsKotlin = studentIds.map { KotlinLong(value: $0) }
         notebookViewModel.saveWorkGroup(name: name, groupId: nil, studentIds: studentsKotlin, learningSituationId: situationKotlin, tabId: tabId)
         if let classId = notebookViewModel.currentClassId?.int64Value {
-            scheduleNotebookSnapshotSync(forClassId: classId)
+            scheduleWorkGroupSync(forClassId: classId)
         }
     }
 
@@ -289,28 +285,28 @@ extension KmpBridge {
         let studentsKotlin = studentIds.map { KotlinLong(value: $0) }
         notebookViewModel.saveWorkGroup(name: name, groupId: KotlinLong(value: groupId), studentIds: studentsKotlin, learningSituationId: situationKotlin, tabId: tabId)
         if let classId = notebookViewModel.currentClassId?.int64Value {
-            scheduleNotebookSnapshotSync(forClassId: classId)
+            scheduleWorkGroupSync(forClassId: classId)
         }
     }
 
     func renameNotebookWorkGroup(groupId: Int64, name: String) {
         notebookViewModel.saveWorkGroup(name: name, groupId: KotlinLong(value: groupId), studentIds: [], learningSituationId: nil, tabId: nil)
         if let classId = notebookViewModel.currentClassId?.int64Value {
-            scheduleNotebookSnapshotSync(forClassId: classId)
+            scheduleWorkGroupSync(forClassId: classId)
         }
     }
 
     func deleteNotebookWorkGroup(groupId: Int64) {
         notebookViewModel.deleteWorkGroup(groupId: groupId)
         if let classId = notebookViewModel.currentClassId?.int64Value {
-            scheduleNotebookSnapshotSync(forClassId: classId)
+            scheduleWorkGroupSync(forClassId: classId)
         }
     }
 
     func assignStudentToNotebookGroup(groupName: String?, studentId: Int64) {
         notebookViewModel.assignStudentToWorkGroup(groupName: groupName, studentId: studentId)
         if let classId = notebookViewModel.currentClassId?.int64Value {
-            scheduleNotebookSnapshotSync(forClassId: classId)
+            scheduleWorkGroupSync(forClassId: classId)
         }
     }
 
@@ -321,7 +317,7 @@ extension KmpBridge {
             tabId: tabId
         )
         if let classId = notebookViewModel.currentClassId?.int64Value {
-            scheduleNotebookSnapshotSync(forClassId: classId)
+            scheduleWorkGroupSync(forClassId: classId)
         }
     }
 
@@ -346,7 +342,7 @@ extension KmpBridge {
         )
         await MainActor.run {
             self.notebookViewModel.selectClass(classId: classId, force: true)
-            self.scheduleNotebookSnapshotSync(forClassId: classId)
+            self.scheduleWorkGroupSync(forClassId: classId)
         }
     }
 
@@ -375,7 +371,7 @@ extension KmpBridge {
             history: history
         )
         if let classId = notebookViewModel.currentClassId?.int64Value {
-            scheduleNotebookSnapshotSync(forClassId: classId)
+            scheduleWorkGroupSync(forClassId: classId)
         }
         return composed
     }

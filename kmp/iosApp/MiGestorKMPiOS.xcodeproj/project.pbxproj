@@ -2571,28 +2571,28 @@
 			path = App;
 			sourceTree = "<group>";
 		};
-		"TEMP_5379C39D-9805-4F49-A8B1-4FA92EAE0E36" /* .claude */ = {
+		"TEMP_0B077AC4-DAAC-4562-B676-8DA7837F0442" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = .claude;
 			sourceTree = "<group>";
 		};
-		"TEMP_A45A05D0-C01C-4318-B40F-558D2BFC66E4" /* .claude */ = {
+		"TEMP_16CF47A9-5EDC-4BC4-83D2-C32802CE6B02" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = .claude;
 			sourceTree = "<group>";
 		};
-		"TEMP_A99BF22F-89E6-45BB-B5E5-E88B2B1DC93B" /* .claude */ = {
+		"TEMP_276C6D76-BAA9-43EA-8F06-523CFF0823F6" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = .claude;
 			sourceTree = "<group>";
 		};
-		"TEMP_AB497068-44A1-4005-9DCE-01993EDE0789" /* .claude */ = {
+		"TEMP_8C7D8947-DE87-4C75-8750-3563963A3944" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);

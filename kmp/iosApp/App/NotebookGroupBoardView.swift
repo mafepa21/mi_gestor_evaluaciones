@@ -473,7 +473,6 @@ struct NotebookGroupBoardView: View {
         }
         .appOnChange(of: memberSignature) { _ in
             seedDraft()
-            reloadMarks()
             // Un alumno que ya no está en el curso no puede seguir seleccionado.
             let valid = Set(students.map(\.id))
             selectedStudentIds.formIntersection(valid)

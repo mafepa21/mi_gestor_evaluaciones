@@ -1409,7 +1409,9 @@ struct StudentProfilesWorkspaceView: View {
 
         try await bridge.assignStudentToClass(studentId: student.id, classId: classId)
         unassignedStudentIds.remove(student.id)
-        await bridge.selectStudentsClass(classId: selectedClassId)
+        if bridge.selectedStudentsClassId != selectedClassId {
+            await bridge.selectStudentsClass(classId: selectedClassId)
+        }
         await reloadProfile()
         let className = studentsBridgeStore.classes.first(where: { $0.id == classId })?.name ?? "el curso"
         bridge.status = "\(student.firstName) \(student.lastName) se ha asignado a \(className)."
@@ -1426,7 +1428,9 @@ struct StudentProfilesWorkspaceView: View {
         for id in ids { unassignedStudentIds.remove(id) }
         selectedStudentIds.removeAll()
         isMultiSelectActive = false
-        await bridge.selectStudentsClass(classId: selectedClassId)
+        if bridge.selectedStudentsClassId != selectedClassId {
+            await bridge.selectStudentsClass(classId: selectedClassId)
+        }
         await reloadProfile()
         let className = studentsBridgeStore.classes.first(where: { $0.id == classId })?.name ?? "el curso"
         bridge.status = "\(students.count) alumnos asignados a \(className)."

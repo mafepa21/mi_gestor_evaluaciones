@@ -32,12 +32,6 @@ extension KmpBridge {
         // «Sin mirar» (los viernes): una vez al día o tras guardar una observación.
         // Sin esperar: «Hoy» se pinta ya y la fila llega cuando termina el cálculo.
         scheduleUnseenSummariesRefresh()
-        dashboardFilters = DashboardFilters(
-            classId: dashboardFilters.classId,
-            severity: dashboardFilters.severity,
-            priority: dashboardFilters.priority,
-            sessionStatus: dashboardFilters.sessionStatus
-        )
         let snapshot = try await container.getOperationalDashboardSnapshot.invoke(
             mode: mode,
             filters: dashboardFilters

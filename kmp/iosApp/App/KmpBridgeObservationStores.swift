@@ -157,18 +157,27 @@ final class NotebookStoreRenderWatch: ObservableObject {
         func trigger<P: Publisher>(_ publisher: P) -> AnyPublisher<Void, Never> where P.Failure == Never {
             publisher.dropFirst().map { _ in () }.eraseToAnyPublisher()
         }
+        // Solo escuchamos lo que `NotebookModuleView` lee realmente en su `body`.
+        // Los estados divididos (`notebookRowsState`, `notebookAverageState`, etc.) y
+        // `syncPendingChanges` no se leen en el grid; escucharlos causaba 3-5 repintados
+        // completos por cada edición de celda. De `rubricEvaluationState` solo importa
+        // si la pantalla de rúbrica está presentada o acaba de guardar (para auto-avance),
+        // evitando repintar el Cuaderno oculto con cada toque de nivel en la rúbrica.
+        let rubricPresentationOrSave: AnyPublisher<(Bool, Bool), Never> = store.$rubricEvaluationState
+            .map { state -> (Bool, Bool) in
+                let isPresented = state.isLoading || state.rubricDetail != nil || state.error != nil
+                return (isPresented, state.isSaveSuccessful)
+            }
+            .removeDuplicates { lhs, rhs in
+                lhs.0 == rhs.0 && lhs.1 == rhs.1
+            }
+            .eraseToAnyPublisher()
         cancellable = Publishers.MergeMany([
             trigger(store.$classes),
             trigger(store.$notebookState),
-            trigger(store.$notebookStructureState),
-            trigger(store.$notebookRowsState),
-            trigger(store.$notebookSelectionState),
-            trigger(store.$notebookInspectorState),
-            trigger(store.$notebookAverageState),
-            trigger(store.$rubricEvaluationState),
+            trigger(rubricPresentationOrSave),
             trigger(store.$isNotebookRubricAutoAdvanceActive),
-            trigger(store.$showingBulkRubricEvaluation),
-            trigger(store.$syncPendingChanges)
+            trigger(store.$showingBulkRubricEvaluation)
         ])
         .sink { [weak self] in self?.objectWillChange.send() }
     }

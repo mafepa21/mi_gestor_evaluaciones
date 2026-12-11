@@ -127,6 +127,8 @@ struct NotebookModuleView: View {
     @State var selectedCellRange: NotebookCellRange? = nil
     @State var structuralGridRevision = 0
     @State var rowReloadRevisions: [Int64: Int] = [:]
+    @State var cellReloadRevisions: [String: Int] = [:]
+    @State var rowGridDigestRevisions: [Int64: Int] = [:]
     @State var highlightedCategoryId: String? = nil
     @State var highlightedColumnId: String? = nil
     @State var expandedEmptyCategoryIds: Set<String> = []
@@ -321,6 +323,8 @@ struct NotebookModuleView: View {
         pendingRubricCurrentStudentId = nil
 
         rowReloadRevisions = [:]
+        cellReloadRevisions = [:]
+        rowGridDigestRevisions = [:]
         structuralGridRevision += 1
     }
 
@@ -663,7 +667,7 @@ struct NotebookModuleView: View {
             headerHeight: notebookGridHeaderHeight,
             rowHeight: notebookGridRowHeight,
             structuralInvalidationKey: gridStructuralInvalidationKey(data: data),
-            rowReloadRevisions: rowReloadRevisions,
+            rowReloadRevisions: rowGridDigestRevisions,
             transientCellIds: transientGridCellIds,
             rowContextDigest: notebookRowContextDigest(rows: rows),
             scrollProxy: gridScrollProxy,
@@ -1688,7 +1692,6 @@ struct NotebookModuleView: View {
                     #endif
                 }
                 .sheet(isPresented: $isGroupManagementPresented, onDismiss: {
-                    bridge.refreshCurrentNotebook()
                     if let classId = currentClassId {
                         loadClassLearningSituations(classId: classId)
                     }
@@ -2462,6 +2465,13 @@ struct NotebookModuleView: View {
 
     func reloadNotebookRow(_ studentId: Int64) {
         rowReloadRevisions[studentId, default: 0] += 1
+        rowGridDigestRevisions[studentId, default: 0] += 1
+    }
+
+    func reloadNotebookCell(_ studentId: Int64, columnId: String) {
+        let key = cellFocusId(studentId: studentId, columnId: columnId)
+        cellReloadRevisions[key, default: 0] += 1
+        rowGridDigestRevisions[studentId, default: 0] += 1
     }
 
     var transientGridCellIds: Set<String> {

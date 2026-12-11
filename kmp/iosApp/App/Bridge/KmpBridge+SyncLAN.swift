@@ -1267,6 +1267,63 @@ extension KmpBridge {
         }
     }
 
+    /// Sincronización ligera solo de grupos de trabajo y sus miembros, evitando volcar
+    /// las 9 tablas del cuaderno y todos los instrumentos estructurados en cada movimiento.
+    func scheduleWorkGroupSync(forClassId classId: Int64) {
+        workGroupSyncDebounceTask?.cancel()
+        workGroupSyncDebounceTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            guard !Task.isCancelled else { return }
+            try? await self.enqueueWorkGroupSnapshot(forClassId: classId)
+        }
+    }
+
+    private func enqueueWorkGroupSnapshot(forClassId classId: Int64) async throws {
+        let workGroups = try await container.notebookConfigRepository.listWorkGroups(classId: classId, tabId: nil)
+        let workGroupMembers = try await container.notebookConfigRepository.listWorkGroupMembers(classId: classId, tabId: nil)
+
+        workGroups.forEach { group in
+            let groupId = "\(group.id)"
+            notebookSyncCache.deviceIdByEntityId[groupId] = group.trace.deviceId ?? localDeviceId
+            enqueueLocalChange(
+                entity: "notebook_group",
+                id: groupId,
+                updatedAtEpochMs: group.trace.updatedAt.toEpochMilliseconds(),
+                payload: [
+                    "id": group.id,
+                    "classId": classId,
+                    "tabId": group.tabId,
+                    "name": group.name,
+                    "order": Int(group.order)
+                ],
+                shouldPersist: false,
+                shouldScheduleAutoSync: false
+            )
+        }
+
+        workGroupMembers.forEach { member in
+            let memberId = "\(member.classId)|\(member.tabId)|\(member.groupId)|\(member.studentId)"
+            notebookSyncCache.deviceIdByEntityId[memberId] = member.trace.deviceId ?? localDeviceId
+            enqueueLocalChange(
+                entity: "notebook_group_member",
+                id: memberId,
+                updatedAtEpochMs: member.trace.updatedAt.toEpochMilliseconds(),
+                payload: [
+                    "classId": member.classId,
+                    "tabId": member.tabId,
+                    "groupId": member.groupId,
+                    "studentId": member.studentId
+                ],
+                shouldPersist: false,
+                shouldScheduleAutoSync: false
+            )
+        }
+
+        persistPendingChanges()
+        triggerAutoSyncSoon()
+    }
+
     private func enqueueNotebookSnapshot(forClassId classId: Int64) async throws {
         let students = try await container.classesRepository.listStudentsInClass(classId: classId)
         let evaluations = try await container.evaluationsRepository.listClassEvaluations(classId: classId)
@@ -1416,12 +1473,13 @@ extension KmpBridge {
             )
         }
 
+        let tabTitlesById = Dictionary(
+            tabs.map { ($0.id, $0.title) },
+            uniquingKeysWith: { first, _ in first }
+        )
+
         columns.forEach { column in
             notebookSyncCache.deviceIdByEntityId[column.id] = column.trace.deviceId ?? localDeviceId
-            let tabTitlesById = Dictionary(
-                tabs.map { ($0.id, $0.title) },
-                uniquingKeysWith: { first, _ in first }
-            )
             let tabTitlesCsv = column.tabIds.compactMap { tabTitlesById[$0] }.joined(separator: ",")
             enqueueLocalChange(
                 entity: "notebook_column",
@@ -4945,6 +5003,8 @@ extension KmpBridge {
         pendingChangesPersistenceTask = nil
         notebookSnapshotDebounceTask?.cancel()
         notebookSnapshotDebounceTask = nil
+        workGroupSyncDebounceTask?.cancel()
+        workGroupSyncDebounceTask = nil
         pendingGradeSnapshotTask?.cancel()
         pendingGradeSnapshotTask = nil
         columnGradeSaveDebounceTask?.cancel()

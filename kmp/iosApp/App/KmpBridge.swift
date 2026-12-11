@@ -116,6 +116,7 @@ final class KmpBridge: ObservableObject {
     var localChangesNotifyTask: Task<Void, Never>? = nil
     var pendingChangesPersistenceTask: Task<Void, Never>? = nil
     var notebookSnapshotDebounceTask: Task<Void, Never>? = nil
+    var workGroupSyncDebounceTask: Task<Void, Never>? = nil
     var pendingGradeSnapshotTask: Task<Void, Never>? = nil
     /// Espera corta al teclear una nota: no escribe SQL en cada tecla.
     var columnGradeSaveDebounceTask: Task<Void, Never>? = nil
@@ -153,6 +154,8 @@ final class KmpBridge: ObservableObject {
         return decoded
     }()
     var pendingLocalSseChanges: [LanSyncChange] = []
+    private var pendingOutboundIndex: [String: Int] = [:]
+    private var pendingLocalSseIndex: [String: Int] = [:]
     var notebookSyncCache: NotebookSyncCache = {
         guard let data = UserDefaults.standard.data(forKey: "sync.notebook.cache.v1"),
               let decoded = try? JSONDecoder().decode(NotebookSyncCache.self, from: data)
@@ -199,7 +202,8 @@ final class KmpBridge: ObservableObject {
             evaluationsRepository: container.evaluationsRepository,
             rubricsRepository: container.rubricsRepository,
             studentImporter: StudentImporter(),
-            scope: MainScope()
+            scope: MainScope(),
+            offloadComputationToBackground: true
         )
 
         self.plannerViewModel = PlannerViewModel(
@@ -283,6 +287,7 @@ final class KmpBridge: ObservableObject {
         pendingChangesPersistenceTask?.cancel()
         syncEventListener.stop()
         notebookSnapshotDebounceTask?.cancel()
+        workGroupSyncDebounceTask?.cancel()
         pendingGradeSnapshotTask?.cancel()
         columnGradeSaveDebounceTask?.cancel()
         postSyncRefreshTask?.cancel()
@@ -494,7 +499,8 @@ final class KmpBridge: ObservableObject {
                 let wasSaveSuccessful = self.rubricEvaluationState.isSaveSuccessful
                 self.rubricEvaluationState = state
                 if state.isSaveSuccessful && !wasSaveSuccessful && !self.isNotebookRubricAutoAdvanceActive {
-                    self.refreshCurrentNotebook()
+                    // NotebookViewModel ya recibe la nota al instante via RubricEvaluationBus;
+                    // no lanzamos refreshCurrentNotebook() duplicado aquí.
                     if let classId = self.notebookViewModel.currentClassId?.int64Value {
                         self.scheduleNotebookSnapshotSync(forClassId: classId)
                     }
@@ -630,9 +636,20 @@ final class KmpBridge: ObservableObject {
             payload: payloadString,
             op: op
         )
-        if let idx = pendingOutboundChanges.firstIndex(where: { $0.entity == entity && $0.id == id }) {
+        let key = "\(entity)|\(id)"
+        if pendingOutboundIndex.count != pendingOutboundChanges.count {
+            pendingOutboundIndex.removeAll(keepingCapacity: true)
+            for (idx, existing) in pendingOutboundChanges.enumerated() {
+                pendingOutboundIndex["\(existing.entity)|\(existing.id)"] = idx
+            }
+        }
+        if let idx = pendingOutboundIndex[key],
+           idx < pendingOutboundChanges.count,
+           pendingOutboundChanges[idx].entity == entity,
+           pendingOutboundChanges[idx].id == id {
             pendingOutboundChanges[idx] = newChange
         } else {
+            pendingOutboundIndex[key] = pendingOutboundChanges.count
             pendingOutboundChanges.append(newChange)
         }
         lastLocalMutationAt = Date()
@@ -663,9 +680,20 @@ final class KmpBridge: ObservableObject {
     private func enqueueLocalSseNotification(_ change: LanSyncChange) {
         #if os(macOS)
         guard pairedSyncHost != nil else { return }
-        if let idx = pendingLocalSseChanges.firstIndex(where: { $0.entity == change.entity && $0.id == change.id }) {
+        let sseKey = "\(change.entity)|\(change.id)"
+        if pendingLocalSseIndex.count != pendingLocalSseChanges.count {
+            pendingLocalSseIndex.removeAll(keepingCapacity: true)
+            for (idx, existing) in pendingLocalSseChanges.enumerated() {
+                pendingLocalSseIndex["\(existing.entity)|\(existing.id)"] = idx
+            }
+        }
+        if let idx = pendingLocalSseIndex[sseKey],
+           idx < pendingLocalSseChanges.count,
+           pendingLocalSseChanges[idx].entity == change.entity,
+           pendingLocalSseChanges[idx].id == change.id {
             pendingLocalSseChanges[idx] = change
         } else {
+            pendingLocalSseIndex[sseKey] = pendingLocalSseChanges.count
             pendingLocalSseChanges.append(change)
         }
         localChangesNotifyTask?.cancel()

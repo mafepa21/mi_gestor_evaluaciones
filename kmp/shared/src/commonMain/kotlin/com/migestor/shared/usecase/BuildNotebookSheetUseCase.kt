@@ -196,19 +196,19 @@ class BuildNotebookSheetUseCase(
         if (calculated.isNotEmpty()) {
             rows.forEach { row ->
                 val calculatedValuesByColumnId = mutableMapOf<String, Double>()
+                val cellValueByEvalId = HashMap<Long, Double>(row.cells.size * 2)
+                for (cell in row.cells) {
+                    cell.value?.let { cellValueByEvalId[cell.evaluationId] = it }
+                }
 
                 // Do not default missing values to 0.0! Only put in variables map if value is not null.
-                val varsByCode = evaluations.mapNotNull { evaluation ->
-                    val value = row.cells.firstOrNull { it.evaluationId == evaluation.id }?.value
-                    value?.let { evaluation.code to it }
-                }.toMap()
-
-                val varsByColumnId = columns.mapNotNull { column ->
-                    val value = row.gradeValueFor(column)
-                    value?.let { column.id to it }
-                }.toMap()
-
-                val vars = varsByCode + varsByColumnId
+                val vars = HashMap<String, Double>(evaluations.size + columns.size)
+                for (evaluation in evaluations) {
+                    cellValueByEvalId[evaluation.id]?.let { vars[evaluation.code] = it }
+                }
+                for (column in columns) {
+                    row.gradeValueFor(column)?.let { vars[column.id] = it }
+                }
 
                 calculated.forEach { column ->
                     runCatching { formulaEvaluator.evaluate(column.formula!!, vars) }

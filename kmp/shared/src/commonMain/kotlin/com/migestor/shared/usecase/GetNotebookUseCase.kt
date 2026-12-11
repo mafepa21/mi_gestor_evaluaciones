@@ -36,11 +36,14 @@ class GetNotebookUseCase(
 
         val rows = students.map { student ->
             val grades = gradesByStudent[student.id].orEmpty()
+            val valueByEvalId = HashMap<Long, Double?>(grades.size * 2)
+            val valueByColumnId = HashMap<String, Double?>(grades.size * 2)
+            for (grade in grades) {
+                grade.evaluationId?.let { if (!valueByEvalId.containsKey(it)) valueByEvalId[it] = grade.value }
+                grade.columnId?.let { if (!valueByColumnId.containsKey(it)) valueByColumnId[it] = grade.value }
+            }
             val cells = evaluations.map { evaluation ->
-                val value = grades.firstOrNull {
-                    it.evaluationId == evaluation.id || it.columnId == "eval_${evaluation.id}"
-                }?.value
-
+                val value = valueByEvalId[evaluation.id] ?: valueByColumnId["eval_${evaluation.id}"]
                 NotebookCell(
                     evaluationId = evaluation.id,
                     value = value,
@@ -67,8 +70,13 @@ class GetNotebookUseCase(
     ): Double? {
         if (evaluations.isEmpty()) return null
 
+        val valueByEvalId = HashMap<Long, Double>(cells.size * 2)
+        for (cell in cells) {
+            cell.value?.let { valueByEvalId[cell.evaluationId] = it }
+        }
+
         val weightedSum = evaluations.sumOf { evaluation ->
-            val grade = cells.firstOrNull { it.evaluationId == evaluation.id }?.value ?: 0.0
+            val grade = valueByEvalId[evaluation.id] ?: 0.0
             grade * evaluation.weight
         }
         val totalWeight = evaluations.sumOf { it.weight }.takeIf { it > 0.0 } ?: return null
@@ -76,8 +84,7 @@ class GetNotebookUseCase(
         val formulaEvaluation = evaluations.firstOrNull { !it.formula.isNullOrBlank() }
         if (formulaEvaluation?.formula != null) {
             val variables = evaluations.associate { evaluation ->
-                val v = cells.firstOrNull { it.evaluationId == evaluation.id }?.value ?: 0.0
-                evaluation.code to v
+                evaluation.code to (valueByEvalId[evaluation.id] ?: 0.0)
             }
             return formulaEvaluator.evaluate(formulaEvaluation.formula, variables)
         }

@@ -142,17 +142,27 @@ class PlannerViewModel(
 
     // ── Sesiones indexadas por (day, period, group) ───────────────────────
     @OptIn(ExperimentalCoroutinesApi::class)
-    val sessionsByCell: StateFlow<Map<SessionGridKey, PlanningSession>> =
+    val sessionsByCell: StateFlow<Map<SessionGridKey, PlanningSession>> = run {
+        // Only tear down / re-subscribe to `observeSessions(w, y)` when (week, year)
+        // actually changes, not when groups/units/slots emit.
+        val existingSessionsFlow = combine(_currentWeek, _currentYear) { w, y -> w to y }
+            .distinctUntilChanged()
+            .flatMapLatest { (w, y) ->
+                plannerRepo.observeSessions(w, y).map { list -> Triple(w, y, list) }
+            }
+
+        val periodByStartTime = timeSlots.associate { it.startTime to it.period }
+
         combine(
-            combine(_currentWeek, _currentYear, _selectedClassId) { w, y, sid -> Triple(w, y, sid) },
+            existingSessionsFlow,
+            _selectedClassId,
             plannedSessions,
             allWeeklySlots,
-            groups,
-            teachingUnits
-        ) { triple, plannedList, allTemplates, classList, units -> 
-            val (w, y, selectedId) = triple
+            combine(groups, teachingUnits) { g, u -> g to u }
+        ) { (w, y, existingList), selectedId, plannedList, allTemplates, (classList, units) ->
             val days = IsoWeekHelper.daysOf(w, y)
-            
+            val classById = classList.associateBy { it.id }
+
             // Si hay un grupo seleccionado, mostramos solo sus huecos para mayor claridad
             val templates = if (selectedId != null) {
                 allTemplates.filter { it.schoolClassId == selectedId }
@@ -160,63 +170,61 @@ class PlannerViewModel(
                 allTemplates
             }
 
-            plannerRepo.observeSessions(w, y).map { existingList ->
-                val merged = mutableMapOf<SessionGridKey, PlanningSession>()
-                
-                // 1. Base: Horario Lectivo (Ghost sessions con detección de UD)
-                templates.forEach { slot ->
-                    val group = classList.find { it.id == slot.schoolClassId }
-                    val dateOfSlot = days.getOrNull(slot.dayOfWeek - 1)
-                    
-                    // Buscar una UD activa para este grupo en esta fecha específica
-                    val activeUd = units.find { unit ->
-                        // Coincidencia por classId O si es transversal (null) y estamos en el rango de fechas
-                        val classMatches = unit.schoolClassId == slot.schoolClassId || 
+            val merged = mutableMapOf<SessionGridKey, PlanningSession>()
+
+            // 1. Base: Horario Lectivo (Ghost sessions con detección de UD)
+            templates.forEach { slot ->
+                val group = classById[slot.schoolClassId]
+                val dateOfSlot = days.getOrNull(slot.dayOfWeek - 1)
+
+                // Buscar una UD activa para este grupo en esta fecha específica
+                val activeUd = if (dateOfSlot != null) {
+                    units.find { unit ->
+                        val classMatches = unit.schoolClassId == slot.schoolClassId ||
                                          unit.groupId == slot.schoolClassId ||
                                          (unit.schoolClassId == null && unit.groupId == null)
-                        
-                        classMatches && 
-                        dateOfSlot != null &&
+                        classMatches &&
                         unit.startDate != null && unit.endDate != null &&
                         dateOfSlot >= unit.startDate && dateOfSlot <= unit.endDate
                     }
-
-                    val period = timeSlots.find { it.startTime == slot.startTime }?.period ?: 1
-                    
-                    merged[SessionGridKey(slot.dayOfWeek, period, slot.schoolClassId)] = PlanningSession(
-                        id = -slot.id, 
-                        teachingUnitId = activeUd?.id ?: 0L,
-                        teachingUnitName = activeUd?.name ?: "Horario: ${group?.name ?: "Grupo ${slot.schoolClassId}"}",
-                        teachingUnitColor = activeUd?.colorHex ?: "#E5E7EB", 
-                        groupId = slot.schoolClassId,
-                        groupName = group?.name ?: "Grupo ${slot.schoolClassId}",
-                        dayOfWeek = slot.dayOfWeek,
-                        period = period,
-                        weekNumber = w,
-                        year = y,
-                        status = SessionStatus.PLANNED
-                    )
+                } else {
+                    null
                 }
 
-                // 2. Restos de la tabla vieja cuya hora sí es una franja conocida.
-                // Lo que no encaja en ninguna franja no se dibuja: no tiene periodo.
-                plannedList.filter { ps ->
-                    IsoWeekHelper.isoWeekOf(ps.date) == w && ps.date.year == y
-                }.forEach { ps ->
-                    val period = timeSlots.find { it.startTime == ps.startTime }?.period ?: return@forEach
+                val period = periodByStartTime[slot.startTime] ?: 1
+
+                merged[SessionGridKey(slot.dayOfWeek, period, slot.schoolClassId)] = PlanningSession(
+                    id = -slot.id,
+                    teachingUnitId = activeUd?.id ?: 0L,
+                    teachingUnitName = activeUd?.name ?: "Horario: ${group?.name ?: "Grupo ${slot.schoolClassId}"}",
+                    teachingUnitColor = activeUd?.colorHex ?: "#E5E7EB",
+                    groupId = slot.schoolClassId,
+                    groupName = group?.name ?: "Grupo ${slot.schoolClassId}",
+                    dayOfWeek = slot.dayOfWeek,
+                    period = period,
+                    weekNumber = w,
+                    year = y,
+                    status = SessionStatus.PLANNED
+                )
+            }
+
+            // 2. Restos de la tabla vieja cuya hora sí es una franja conocida.
+            // Lo que no encaja en ninguna franja no se dibuja: no tiene periodo.
+            plannedList.forEach { ps ->
+                if (ps.date.year == y && IsoWeekHelper.isoWeekOf(ps.date) == w) {
+                    val period = periodByStartTime[ps.startTime] ?: return@forEach
                     merged[SessionGridKey(ps.date.dayOfWeek.isoDayNumber, period, ps.schoolClassId)] = ps.toPlanningSession(period)
                 }
-                
-                // 3. Existing sessions (highest priority)
-                existingList.forEach { s ->
-                    merged[SessionGridKey(s.dayOfWeek, s.period, s.groupId)] = s
-                }
-                
-                merged
             }
-        }
-        .flatMapLatest { it }
-        .stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+            // 3. Existing sessions (highest priority)
+            existingList.forEach { s ->
+                merged[SessionGridKey(s.dayOfWeek, s.period, s.groupId)] = s
+            }
+
+            merged
+        }.stateIn(scope, SharingStarted.WhileSubscribed(5000), emptyMap())
+    }
 
     val sessionsMap: StateFlow<Map<Pair<Int, Int>, PlanningSession>> = combine(sessionsByCell, _selectedClassId) { byCell, selectedId ->
         val filtered = if (selectedId != null) {

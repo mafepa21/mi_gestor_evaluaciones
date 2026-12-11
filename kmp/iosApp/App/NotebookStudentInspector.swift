@@ -298,12 +298,16 @@ struct NotebookStudentInspector: View {
         }
     }
 
-    private func formatTimestamp(_ ms: Int64) -> String {
-        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
+    private static let shortDateTimeFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.dateStyle = .short
         formatter.timeStyle = .short
-        return formatter.string(from: date)
+        return formatter
+    }()
+
+    private func formatTimestamp(_ ms: Int64) -> String {
+        let date = Date(timeIntervalSince1970: Double(ms) / 1000)
+        return Self.shortDateTimeFormatter.string(from: date)
     }
 
     @ViewBuilder

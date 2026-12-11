@@ -694,7 +694,7 @@ struct MacAttendanceView: View {
                 incidentPatternsCard
 
                 ScrollView(.horizontal) {
-                    VStack(alignment: .leading, spacing: 0) {
+                    LazyVStack(alignment: .leading, spacing: 0) {
                         HStack(spacing: 0) {
                             historyHeaderCell("Alumno", width: 220)
                             ForEach(monthDates, id: \.self) { date in
@@ -703,7 +703,7 @@ struct MacAttendanceView: View {
                         }
 
                         ForEach(visibleHistoryStudents, id: \.id) { student in
-                            HStack(spacing: 0) {
+                            LazyHStack(spacing: 0) {
                                 Button {
                                     historySelection = nil
                                     selectedStudentId = student.id

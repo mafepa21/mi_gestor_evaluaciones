@@ -53,7 +53,9 @@ struct AttendanceMatrixGridView: View {
     @ScaledMetric(relativeTo: .caption) private var statusBadgeSize: CGFloat = 28
     @ScaledMetric(relativeTo: .caption) private var headerHeight: CGFloat = 48
     @ScaledMetric(relativeTo: .caption) private var footerHeight: CGFloat = 40
-    @State private var horizontalOffset: CGFloat = 0
+    /// Non-observing reference so horizontal scroll frames only shift the pinned
+    /// date header and divider shadow instead of re-evaluating the entire O(S x D) matrix.
+    @State private var horizontalOffsetModel = MatrixHorizontalOffsetModel()
 
     struct MatrixCellTarget: Identifiable {
         let student: Student
@@ -253,12 +255,13 @@ struct AttendanceMatrixGridView: View {
                     studentColumnHeader
                         .frame(width: studentColumnWidth, height: headerHeight, alignment: .leading)
                         .background(appCardBackground(for: colorScheme))
-                        .shadow(color: .black.opacity(horizontalOffset > 1 ? 0.10 : 0), radius: 4, x: 2)
+                        .modifier(MatrixPinnedShadowModifier(offsetModel: horizontalOffsetModel))
                         .zIndex(1)
-                    dateHeaderStrip
-                        .offset(x: -horizontalOffset)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .clipped()
+                    MatrixOffsetHeaderWrapper(offsetModel: horizontalOffsetModel) {
+                        dateHeaderStrip
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipped()
                 }
                 .overlay(Rectangle().frame(height: 1).foregroundStyle(Color.secondary.opacity(0.15)), alignment: .bottom)
             }
@@ -268,14 +271,14 @@ struct AttendanceMatrixGridView: View {
                     pinnedNamesColumn
                         .frame(width: studentColumnWidth)
                         .background(appPageBackground(for: colorScheme))
-                        .shadow(color: .black.opacity(horizontalOffset > 1 ? 0.10 : 0), radius: 4, x: 2)
+                        .modifier(MatrixPinnedShadowModifier(offsetModel: horizontalOffsetModel))
                         .zIndex(1)
 
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal) {
                             VStack(alignment: .leading, spacing: 0) {
                                 // Anclas invisibles por fecha para saltar a hoy al abrir.
-                                HStack(spacing: 0) {
+                                LazyHStack(spacing: 0) {
                                     ForEach(uniqueDates, id: \.self) { date in
                                         Color.clear.frame(width: dateColumnWidth, height: 0).id(date)
                                     }
@@ -292,7 +295,7 @@ struct AttendanceMatrixGridView: View {
                                 footerDataRow
                             }
                         }
-                        .modifier(HorizontalOffsetReader(offset: $horizontalOffset))
+                        .modifier(HorizontalOffsetReader(offsetModel: horizontalOffsetModel))
                         .onAppear { scrollToToday(proxy) }
                         .onChange(of: uniqueDates) { _, _ in scrollToToday(proxy) }
                     }
@@ -353,7 +356,7 @@ struct AttendanceMatrixGridView: View {
 
     private func dataRow(student: Student, isEven: Bool) -> some View {
         let stats = computeStats(for: student)
-        return HStack(spacing: 0) {
+        return LazyHStack(spacing: 0) {
             ForEach(uniqueDates, id: \.self) { date in
                 let record = recordFor(studentId: student.id, date: date)
                 attendanceCell(student: student, date: date, record: record)
@@ -367,7 +370,7 @@ struct AttendanceMatrixGridView: View {
     }
 
     private var footerDataRow: some View {
-        HStack(spacing: 0) {
+        LazyHStack(spacing: 0) {
             ForEach(uniqueDates, id: \.self) { date in
                 let summary = dateSummary(for: date)
                 VStack(spacing: 1) {
@@ -975,16 +978,42 @@ private struct AttendanceMatrixStatusPicker: View {
     }
 }
 
+/// Estado aislado de desplazamiento horizontal para no invalidar la matriz completa en cada frame.
+private final class MatrixHorizontalOffsetModel: ObservableObject {
+    @Published var offset: CGFloat = 0
+}
+
+private struct MatrixOffsetHeaderWrapper<Content: View>: View {
+    @ObservedObject var offsetModel: MatrixHorizontalOffsetModel
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .offset(x: -offsetModel.offset)
+    }
+}
+
+private struct MatrixPinnedShadowModifier: ViewModifier {
+    @ObservedObject var offsetModel: MatrixHorizontalOffsetModel
+
+    func body(content: Content) -> some View {
+        content.shadow(color: .black.opacity(offsetModel.offset > 1 ? 0.10 : 0), radius: 4, x: 2)
+    }
+}
+
 /// Lee el desplazamiento horizontal para que la fila de fechas fija lo siga (iOS 18 / macOS 15).
 private struct HorizontalOffsetReader: ViewModifier {
-    @Binding var offset: CGFloat
+    let offsetModel: MatrixHorizontalOffsetModel
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, macOS 15.0, *) {
             content.onScrollGeometryChange(for: CGFloat.self) { geometry in
                 geometry.contentOffset.x + geometry.contentInsets.leading
             } action: { _, newValue in
-                offset = max(0, newValue)
+                let clamped = max(0, newValue)
+                if abs(offsetModel.offset - clamped) > 0.25 {
+                    offsetModel.offset = clamped
+                }
             }
         } else {
             content

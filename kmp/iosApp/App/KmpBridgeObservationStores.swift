@@ -458,6 +458,9 @@ final class WorkspaceScreenMemory {
 
     func store<T>(_ value: T, _ key: String, bridge: KmpBridge) {
         adopt(bridge)
+        if values.count >= 64 && values[key] == nil {
+            values.removeAll(keepingCapacity: true)
+        }
         values[key] = value
     }
 

@@ -1443,7 +1443,7 @@ struct NotebookAutoComposeChoice {
 }
 
 private struct NotebookGroupAutoComposeSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
     let classId: Int64?
     let studentCount: Int
     let marks: [Int64: WorkGroupMarkUI]

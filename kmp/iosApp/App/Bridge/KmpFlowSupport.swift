@@ -1,9 +1,10 @@
 import Foundation
 import MiGestorKit
 
-// Helper for UI Scopes
+// Helper for UI Scopes backed by SupervisorJob + Dispatchers.Main so an
+// uncaught child exception cannot poison sibling collectors.
 class MainScope: CoroutineScope {
-    let coroutineContext: KotlinCoroutineContext = Dispatchers.shared.Main
+    let coroutineContext: KotlinCoroutineContext = AppleCoroutineScopes.shared.createMainScope().coroutineContext
 }
 
 // MARK: - Flow to AsyncSequence Adapter
@@ -17,12 +18,19 @@ struct FlowAsyncSequence<T>: AsyncSequence {
 
         init(flow: Flow) {
             let stream = AsyncStream<T> { continuation in
-                flow.collect(collector: Collector { value in
-                    if let element = value as? T {
-                        continuation.yield(element)
+                let handle = AppleFlowCollectorBridge.shared.collect(
+                    flow: flow,
+                    onEach: { value in
+                        if let element = value as? T {
+                            continuation.yield(element)
+                        }
+                    },
+                    onCompletion: { _ in
+                        continuation.finish()
                     }
-                }) { error in
-                    continuation.finish()
+                )
+                continuation.onTermination = { _ in
+                    handle.cancel()
                 }
             }
             self.streamIterator = stream.makeAsyncIterator()

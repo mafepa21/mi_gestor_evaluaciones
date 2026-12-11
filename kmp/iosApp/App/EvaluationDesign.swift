@@ -117,28 +117,34 @@ struct EvaluationBackdrop: View {
             Circle()
                 .fill(
                     RadialGradient(
-                        colors: [EvaluationDesign.accent.opacity(0.12), .clear],
+                        stops: [
+                            .init(color: EvaluationDesign.accent.opacity(0.11), location: 0.0),
+                            .init(color: EvaluationDesign.accent.opacity(0.05), location: 0.45),
+                            .init(color: .clear, location: 1.0)
+                        ],
                         center: .center,
                         startRadius: 0,
-                        endRadius: 260
+                        endRadius: 270
                     )
                 )
-                .frame(width: 460, height: 460)
+                .frame(width: 540, height: 540)
                 .offset(x: -180, y: -220)
-                .blur(radius: 40)
 
             Circle()
                 .fill(
                     RadialGradient(
-                        colors: [Color(red: 0.45, green: 0.70, blue: 1.0).opacity(0.10), .clear],
+                        stops: [
+                            .init(color: Color(red: 0.45, green: 0.70, blue: 1.0).opacity(0.09), location: 0.0),
+                            .init(color: Color(red: 0.45, green: 0.70, blue: 1.0).opacity(0.04), location: 0.45),
+                            .init(color: .clear, location: 1.0)
+                        ],
                         center: .center,
                         startRadius: 0,
-                        endRadius: 220
+                        endRadius: 240
                     )
                 )
-                .frame(width: 380, height: 380)
+                .frame(width: 480, height: 480)
                 .offset(x: 180, y: 260)
-                .blur(radius: 50)
         }
         .ignoresSafeArea()
     }

@@ -16,9 +16,16 @@ extension KmpBridge {
         try await refreshAcademicYears()
         let classes = try await container.classesRepository.listClasses()
         self.classes = classes
-        // If notebook has no class selected, pick the first one
-        if notebookViewModel.currentClassId == nil, let first = classes.first {
-            selectClass(id: first.id)
+        // If notebook has no class selected, prefer the persisted workspace class
+        // before falling back to `classes.first` so startup does not load two
+        // different classes back-to-back.
+        if notebookViewModel.currentClassId == nil {
+            let persistedClassId = Int64(UserDefaults.standard.integer(forKey: "workspace.selected.class.id"))
+            if persistedClassId > 0, classes.contains(where: { $0.id == persistedClassId }) {
+                selectClass(id: persistedClassId)
+            } else if let first = classes.first {
+                selectClass(id: first.id)
+            }
         }
         // «Mis notas» y «Torneos» del portal: vigilan los grupos activos y retiran tras reiniciar.
         startPortalGradesWatching()

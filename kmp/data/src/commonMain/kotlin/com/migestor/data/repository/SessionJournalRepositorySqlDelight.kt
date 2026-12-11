@@ -133,29 +133,35 @@ class SessionJournalRepositorySqlDelight(
         val withNotes = planningSessionIds.distinct().chunked(JOURNAL_ID_CHUNK).flatMap { chunk ->
             db.plannerQueries.selectJournalSessionIdsWithStudentNote(studentId, chunk).executeAsList()
         }.toSet()
-        // Mismo orden que las sesiones recibidas.
-        planningSessionIds.distinct().filter { it in withNotes }.mapNotNull { getJournalForSessionBlocking(it) }
+        // Mismo orden que las sesiones recibidas, cargadas en lote (antes: 5 queries por sesión).
+        val matchingIds = planningSessionIds.distinct().filter { it in withNotes }
+        if (matchingIds.isEmpty()) return@withContext emptyList()
+        val aggregatesBySessionId = listJournalAggregatesForSessions(matchingIds)
+            .associateBy { it.journal.planningSessionId }
+        matchingIds.mapNotNull { aggregatesBySessionId[it] }
     }
 
     override suspend fun listSummariesForSessions(planningSessionIds: List<Long>): List<SessionJournalSummary> = withContext(Dispatchers.Default) { listSummariesForSessionsBlocking(planningSessionIds) }
 
     private suspend fun listSummariesForSessionsBlocking(planningSessionIds: List<Long>): List<SessionJournalSummary> {
         if (planningSessionIds.isEmpty()) return emptyList()
-        return db.plannerQueries.selectJournalSummariesBySessions(planningSessionIds)
-            .executeAsList()
-            .map { row ->
-                SessionJournalSummary(
-                    planningSessionId = row.planning_session_id,
-                    status = row.status.toEnum(SessionJournalStatus.EMPTY),
-                    participationScore = row.participation_score.toInt(),
-                    climateScore = row.climate_score.toInt(),
-                    usefulTimeScore = row.useful_time_score.toInt(),
-                    usedSpace = row.used_space,
-                    weatherText = row.weather_text,
-                    incidentTags = row.incident_tags_csv.csvList(),
-                    mediaCount = row.media_count.toInt(),
-                )
-            }
+        return planningSessionIds.distinct().chunked(JOURNAL_ID_CHUNK).flatMap { chunk ->
+            db.plannerQueries.selectJournalSummariesBySessions(chunk)
+                .executeAsList()
+                .map { row ->
+                    SessionJournalSummary(
+                        planningSessionId = row.planning_session_id,
+                        status = row.status.toEnum(SessionJournalStatus.EMPTY),
+                        participationScore = row.participation_score.toInt(),
+                        climateScore = row.climate_score.toInt(),
+                        usefulTimeScore = row.useful_time_score.toInt(),
+                        usedSpace = row.used_space,
+                        weatherText = row.weather_text,
+                        incidentTags = row.incident_tags_csv.csvList(),
+                        mediaCount = row.media_count.toInt(),
+                    )
+                }
+        }
     }
 
     override suspend fun sessionIdsWithMaterial(): Set<Long> = withContext(Dispatchers.Default) {

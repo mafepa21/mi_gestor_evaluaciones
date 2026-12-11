@@ -54,7 +54,8 @@ struct PhysicalGroupDetail: View {
     let onOpenNotebook: () -> Void
     let onChanged: () -> Void
 
-    @EnvironmentObject private var bridge: KmpBridge
+    @Environment(\.kmpBridgeReference) private var bridgeReference
+    private var bridge: KmpBridge { bridgeReference! }
     @State private var pendingRemoval: PhysicalGroupTestEntry?
     @State private var showsMissingNames = false
     @State private var errorText: String?
@@ -307,7 +308,8 @@ struct PhysicalBatteryDetail: View {
     let onAddToGroup: () -> Void
     let onChanged: () -> Void
 
-    @EnvironmentObject private var bridge: KmpBridge
+    @Environment(\.kmpBridgeReference) private var bridgeReference
+    private var bridge: KmpBridge { bridgeReference! }
     @State private var testIds: [String] = []
     @State private var isRenaming = false
     @State private var nameDraft = ""

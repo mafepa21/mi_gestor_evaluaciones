@@ -7,6 +7,8 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.db.SqlSchema
 import app.cash.sqldelight.driver.native.NativeSqliteDriver
 import co.touchlab.sqliter.DatabaseConfiguration
+import co.touchlab.sqliter.JournalMode
+import co.touchlab.sqliter.SynchronousFlag
 import com.migestor.data.db.AppDatabase
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -47,7 +49,12 @@ internal fun createAppleDriver(
             name = databaseName,
             onConfiguration = { config ->
                 config.copy(
-                    extendedConfig = DatabaseConfiguration.Extended(basePath = basePath)
+                    journalMode = JournalMode.WAL,
+                    extendedConfig = DatabaseConfiguration.Extended(
+                        basePath = basePath,
+                        busyTimeout = 5000,
+                        synchronousFlag = SynchronousFlag.NORMAL,
+                    )
                 )
             },
         )
@@ -98,6 +105,9 @@ internal fun createAppleDriver(
         }
     }
 
+    // Apply memory/cache PRAGMAs before migrations so large upgrades benefit too.
+    configureAppleSqlite(driver)
+
     val currentVersion = getVersion(driver)
     val latestVersion = AppDatabase.Schema.version
 
@@ -115,8 +125,6 @@ internal fun createAppleDriver(
     // instrumentos estructurados, las tablas prerequisito multi-centro y las
     // tablas del planner, para que Apple y desktop no puedan divergir.
     runRescueMigrations(driver)
-
-    configureAppleSqlite(driver)
 
     removeCarryOverLeftovers(basePath)
     if (adoptionBackupPath != null) {

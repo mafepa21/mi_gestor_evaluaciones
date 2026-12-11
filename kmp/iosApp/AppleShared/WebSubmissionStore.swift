@@ -56,6 +56,18 @@ enum WebSubmissionKeychain {
 
 // MARK: - Snapshot
 
+/// Resumen de entrega importada de un alumno concreto.
+struct WebStudentSubmissionRecord: Hashable {
+    let studentId: Int64
+    let clientSubmittedAtEpochMs: Int64
+    let importedAtEpochMs: Int64
+    let submissionCount: Int
+
+    var effectiveSubmittedAtEpochMs: Int64 {
+        clientSubmittedAtEpochMs > 0 ? clientSubmittedAtEpochMs : importedAtEpochMs
+    }
+}
+
 /// Todo lo que hace falta para examinar un lote de entregas de un formulario.
 struct WebSubmissionSnapshot {
     let formInstanceId: String
@@ -74,6 +86,8 @@ struct WebSubmissionSnapshot {
     let studentNames: [Int64: String]
     /// Entregas ya vistas: `submissionId` -> momento de importación.
     let importedAtBySubmissionId: [String: Int64]
+    /// Última entrega importada por alumno (`studentId` -> registro).
+    let submissionsByStudentId: [Int64: WebStudentSubmissionRecord]
     /// Alumnado del grupo, para asignar a mano.
     let roster: [WebRosterEntry]
     /// Modo del formulario: "self" o "peer"
@@ -95,7 +109,8 @@ struct WebSubmissionSnapshot {
         importedAtBySubmissionId: [String: Int64],
         roster: [WebRosterEntry],
         mode: String = "self",
-        peerTargetStudentIdByEvaluatorTarget: [String: Int64] = [:]
+        peerTargetStudentIdByEvaluatorTarget: [String: Int64] = [:],
+        submissionsByStudentId: [Int64: WebStudentSubmissionRecord] = [:]
     ) {
         self.formInstanceId = formInstanceId
         self.classId = classId
@@ -108,6 +123,7 @@ struct WebSubmissionSnapshot {
         self.itemIdByWebItemId = itemIdByWebItemId
         self.studentNames = studentNames
         self.importedAtBySubmissionId = importedAtBySubmissionId
+        self.submissionsByStudentId = submissionsByStudentId
         self.roster = roster
         self.mode = mode
         self.peerTargetStudentIdByEvaluatorTarget = peerTargetStudentIdByEvaluatorTarget
@@ -256,6 +272,9 @@ struct WebSubmissionTaskInfo: Identifiable, Hashable {
     /// La columna ya no tiene el instrumento con el que se publicó (se borró o se
     /// volvió a importar): lo que llegue no tiene dónde guardarse hasta republicar.
     let instrumentOutdated: Bool
+    /// Total de alumnado con enlace en la tarea y cuántos han entregado al menos una vez.
+    let totalStudents: Int
+    let submittedStudentCount: Int
 
     init(
         formInstanceId: String,
@@ -269,9 +288,13 @@ struct WebSubmissionTaskInfo: Identifiable, Hashable {
         importedCount: Int,
         lastImportedAtEpochMs: Int64?,
         mode: String = "self",
-        instrumentOutdated: Bool = false
+        instrumentOutdated: Bool = false,
+        totalStudents: Int = 0,
+        submittedStudentCount: Int = 0
     ) {
         self.instrumentOutdated = instrumentOutdated
+        self.totalStudents = totalStudents
+        self.submittedStudentCount = submittedStudentCount
         self.formInstanceId = formInstanceId
         self.classId = classId
         self.groupName = groupName

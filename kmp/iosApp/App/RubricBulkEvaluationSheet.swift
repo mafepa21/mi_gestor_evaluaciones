@@ -1109,22 +1109,25 @@ struct RubricBulkEvaluationSheet: View {
         let scopedStudents = request.targetStudentIds.map { ids in
             state.students.filter { ids.contains($0.id) }
         } ?? state.students
-        var appliedCount = 0
+        var targetIds: [Int64] = []
+        targetIds.reserveCapacity(scopedStudents.count)
         for student in scopedStudents {
             let existing = cache?.selectedLevelId(studentId: student.id, criterionId: request.criterionId)
             if overwrite || existing == nil {
                 let cellKey = BulkRubricCellKey(studentId: student.id, criterionId: request.criterionId)
                 aiSuggestionsByCell.removeValue(forKey: cellKey)
-                bridge.bulkSelectLevel(
-                    studentId: student.id,
-                    criterionId: request.criterionId,
-                    levelId: request.levelId
-                )
-                appliedCount += 1
+                targetIds.append(student.id)
             }
         }
+        if !targetIds.isEmpty {
+            bridge.bulkSelectLevelForStudents(
+                studentIds: targetIds,
+                criterionId: request.criterionId,
+                levelId: request.levelId
+            )
+        }
         pendingColumnApply = nil
-        if appliedCount > 0 {
+        if !targetIds.isEmpty {
             AppleInteractionFeedback.play(.success)
         }
     }

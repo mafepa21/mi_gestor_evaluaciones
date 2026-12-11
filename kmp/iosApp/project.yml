@@ -148,6 +148,7 @@ targets:
         outputFiles:
           - "$(SRCROOT)/Frameworks/macos/MiGestorKit.framework/MiGestorKit"
       - name: Build Command Center Helper
+        basedOnDependencyAnalysis: false
         script: |
           set -euo pipefail
           cd "${SRCROOT}/.."
@@ -168,6 +169,7 @@ targets:
             exit 1
           fi
           mkdir -p "$(dirname "${DESTINATION}")"
+          rm -rf "${DESTINATION}"
           /usr/bin/ditto "${HELPER_APP}" "${DESTINATION}"
         outputFiles:
           - "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/MiGestorCommandCenter.app/Contents/MacOS/MiGestorCommandCenter"

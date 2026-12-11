@@ -65,6 +65,7 @@ import javax.net.ssl.TrustManagerFactory
 
 private const val HANDSHAKE_BODY_LIMIT_BYTES = 16 * 1024
 private const val SYNC_BODY_LIMIT_BYTES = 2 * 1024 * 1024
+private const val WEB_ASSETS_BODY_LIMIT_BYTES = 8 * 1024 * 1024
 private const val DOCUMENT_BODY_LIMIT_BYTES = 25 * 1024 * 1024
 private const val PAIRING_PIN_TTL_MS = 10 * 60 * 1000L
 
@@ -280,12 +281,28 @@ class LocalSyncServer(
      * contraseña del enlace.
      */
     private val localClientToken: String? = null,
+    private val appDataDir: File = defaultAppDataDirectory(secureStoreServiceName),
 ) {
     companion object {
         const val DEFAULT_KEYCHAIN_SERVICE = "com.migestor.sync.desktop"
+
+        internal fun isTestServiceName(serviceName: String): Boolean =
+            serviceName.contains("test", ignoreCase = true) || serviceName == "in-memory"
+
+        private fun defaultAppDataDirectory(secureStoreServiceName: String): File {
+            if (isTestServiceName(secureStoreServiceName)) {
+                return java.nio.file.Files.createTempDirectory("migestor-sync-test-").toFile().apply {
+                    deleteOnExit()
+                }
+            }
+            return File(getAppDataPath("sync_tls_identity.p12")).parentFile
+                ?: File(getAppDataPath(""))
+        }
     }
 
-    private val learningSituationDocumentsDirectory = File(getAppDataPath("learning-situations")).apply { mkdirs() }
+    private val learningSituationDocumentsDirectory = File(appDataDir, "learning-situations").apply { mkdirs() }
+    private val webSubmissionsAssetsFile = File(appDataDir, "web-submissions-assets.json")
+    private val webSubmissionsAssetsLock = Any()
     private val json = Json { ignoreUnknownKeys = true }
     private val sseConnections = java.util.concurrent.CopyOnWriteArrayList<HttpExchange>()
     // Canal en directo de torneos (/live/*): lista propia para no mezclarla con los avisos de sync
@@ -304,7 +321,7 @@ class LocalSyncServer(
     private var advertisedLanAddress: InetAddress? = null
 
     private val secureStore = DesktopSecureStore(serviceName = secureStoreServiceName)
-    private val tlsIdentity = DesktopTlsIdentity(secureStore)
+    private val tlsIdentity = DesktopTlsIdentity(secureStore, File(appDataDir, "sync_tls_identity.p12"))
     private val pairingPinState = ExpiringPairingPin()
     private val pairingAttemptLimiter = PairingAttemptLimiter()
 
@@ -465,16 +482,22 @@ class LocalSyncServer(
             val query = parseQueryParams(ex.requestURI.query)
             val since = query["since"]?.toLongOrNull() ?: 0L
             val requestingDeviceId = query["deviceId"]
-            val response = kotlinx.coroutines.runBlocking {
-                println("📥 Recibida solicitud de PULL (desde epoch: $since)")
-                syncCoordinator.pullChanges(sinceEpochMs = since, serverNowEpochMs = System.currentTimeMillis())
+            try {
+                val response = kotlinx.coroutines.runBlocking {
+                    println("📥 Recibida solicitud de PULL (desde epoch: $since)")
+                    syncCoordinator.pullChanges(sinceEpochMs = since, serverNowEpochMs = System.currentTimeMillis())
+                }
+                // Un dispositivo nunca necesita que le devuelvan sus propios cambios: ya
+                // los tiene aplicados localmente. Sin este filtro, cada pull re-descarga
+                // y re-aplica (de forma redonda pero costosa) todo lo que el propio
+                // dispositivo acaba de empujar, incluido el full-pull periódico.
+                val filteredChanges = filterDesktopChangesForSse(response.changes, requestingDeviceId)
+                ex.respond(200, encodePullResponse(response.copy(changes = filteredChanges)))
+            } catch (e: Throwable) {
+                println("❌ Error en /sync/pull: ${e.message}")
+                e.printStackTrace()
+                ex.respond(500, """{"error":"internal_sync_error"}""")
             }
-            // Un dispositivo nunca necesita que le devuelvan sus propios cambios: ya
-            // los tiene aplicados localmente. Sin este filtro, cada pull re-descarga
-            // y re-aplica (de forma redonda pero costosa) todo lo que el propio
-            // dispositivo acaba de empujar, incluido el full-pull periódico.
-            val filteredChanges = filterDesktopChangesForSse(response.changes, requestingDeviceId)
-            ex.respond(200, encodePullResponse(response.copy(changes = filteredChanges)))
         }
 
         https.createContext("/sync/events") { ex ->
@@ -538,15 +561,21 @@ class LocalSyncServer(
             }
             if (!isAuthorized(ex)) return@createContext
             val body = ex.readBodyOrReject(SYNC_BODY_LIMIT_BYTES) ?: return@createContext
-            val req = decodePushRequest(body)
-            val ack = kotlinx.coroutines.runBlocking {
-                println("📤 Recibida solicitud de PUSH (${req.changes.size} cambios)")
-                syncCoordinator.pushChanges(req, serverNowEpochMs = System.currentTimeMillis())
-            }
-            ex.respond(200, encodeAck(ack))
+            try {
+                val req = decodePushRequest(body)
+                val ack = kotlinx.coroutines.runBlocking {
+                    println("📤 Recibida solicitud de PUSH (${req.changes.size} cambios)")
+                    syncCoordinator.pushChanges(req, serverNowEpochMs = System.currentTimeMillis())
+                }
+                ex.respond(200, encodeAck(ack))
 
-            if (req.changes.isNotEmpty()) {
-                broadcastSseEvent(req.changes, ack.serverEpochMs)
+                if (req.changes.isNotEmpty()) {
+                    broadcastSseEvent(req.changes, ack.serverEpochMs)
+                }
+            } catch (e: Throwable) {
+                println("❌ Error en /sync/push: ${e.message}")
+                e.printStackTrace()
+                ex.respond(500, """{"error":"internal_sync_error"}""")
             }
         }
 
@@ -614,6 +643,47 @@ class LocalSyncServer(
                         target.writeBytes(bytes)
                         ex.respond(200, """{"ok":true}""")
                     }
+                }
+                else -> ex.respond(405, """{"error":"method_not_allowed"}""")
+            }
+        }
+
+        https.createContext("/sync/web-submissions-assets") { ex ->
+            if (!isAuthorized(ex)) return@createContext
+            when (ex.requestMethod) {
+                "GET" -> {
+                    val payload = synchronized(webSubmissionsAssetsLock) {
+                        if (webSubmissionsAssetsFile.exists()) {
+                            webSubmissionsAssetsFile.readText(Charsets.UTF_8)
+                        } else {
+                            """{"version":1,"updatedAtEpochMs":0,"forms":{}}"""
+                        }
+                    }
+                    ex.respond(200, payload)
+                }
+                "POST" -> {
+                    val body = ex.readBodyOrReject(WEB_ASSETS_BODY_LIMIT_BYTES) ?: return@createContext
+                    val parsed = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
+                    if (parsed == null) {
+                        ex.respond(400, """{"error":"invalid_json"}""")
+                        return@createContext
+                    }
+                    synchronized(webSubmissionsAssetsLock) {
+                        webSubmissionsAssetsFile.parentFile?.mkdirs()
+                        val temp = File(webSubmissionsAssetsFile.parentFile, "${webSubmissionsAssetsFile.name}.tmp")
+                        temp.writeText(body, Charsets.UTF_8)
+                        runCatching {
+                            java.nio.file.Files.setPosixFilePermissions(
+                                temp.toPath(),
+                                java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"),
+                            )
+                        }
+                        if (!temp.renameTo(webSubmissionsAssetsFile)) {
+                            webSubmissionsAssetsFile.writeText(body, Charsets.UTF_8)
+                            temp.delete()
+                        }
+                    }
+                    ex.respond(200, """{"ok":true}""")
                 }
                 else -> ex.respond(405, """{"error":"method_not_allowed"}""")
             }
@@ -715,7 +785,8 @@ class LocalSyncServer(
                         return@createContext
                     }
 
-                    val stagingFile = File(getAppDataPath("pending_adopt.db"))
+                    val stagingFile = File(appDataDir, "pending_adopt.db")
+                    stagingFile.parentFile?.mkdirs()
                     stagingFile.writeBytes(bytes)
 
                     val isValid = runCatching {
@@ -748,7 +819,7 @@ class LocalSyncServer(
                         put("digest", JsonPrimitive(clientDigest))
                         put("stagedAtEpochMs", JsonPrimitive(stagedAt))
                     }.toString()
-                    File(getAppDataPath("pending_adopt.json")).writeText(markerJson)
+                    File(appDataDir, "pending_adopt.json").writeText(markerJson)
                     lastAdoptionStatus = "staged"
                     println("[command-center] State: adopt_staged|source=$sourceDeviceId|digest=$clientDigest")
                     ex.respond(200, """{"staged":true}""")
@@ -764,8 +835,8 @@ class LocalSyncServer(
             }
             if (!isAuthorized(ex)) return@createContext
 
-            val pendingFile = File(getAppDataPath("pending_adopt.json"))
-            val lastFile = File(getAppDataPath("last_adoption.json"))
+            val pendingFile = File(appDataDir, "pending_adopt.json")
+            val lastFile = File(appDataDir, "last_adoption.json")
             val currentStatus = when {
                 pendingFile.exists() -> "staged"
                 lastFile.exists() -> {
@@ -1248,9 +1319,9 @@ class LocalSyncServer(
 
 private class DesktopTlsIdentity(
     private val secureStore: DesktopSecureStore,
+    private val keystoreFile: File,
 ) {
     private val keystorePasswordKey = "tls-keystore-password"
-    private val keystoreFile = File(getAppDataPath("sync_tls_identity.p12"))
     private val keyAlias = "migestor-sync"
 
     init {
@@ -1388,7 +1459,7 @@ internal object DesktopKeychainCommand {
 private class DesktopSecureStore(
     private val serviceName: String,
 ) {
-    private val isMemoryOnly = serviceName.contains("test", ignoreCase = true) || serviceName == "in-memory"
+    private val isMemoryOnly = LocalSyncServer.isTestServiceName(serviceName)
     private val memoryStore = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     fun get(key: String): String? {

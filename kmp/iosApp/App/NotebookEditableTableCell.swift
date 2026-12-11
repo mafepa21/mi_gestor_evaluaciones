@@ -1639,7 +1639,7 @@ private struct NotebookStatefulEditableTableCell: View {
         }
 
         // Caché por alumno + columna + valor: si no cambió nada, no se vuelve a resolver.
-        let key = "\(classId)|\(item.student.id)|\(column.id)|\(rawValue)|\(reloadToken)"
+        let key = "\(classId)|\(item.student.id)|\(column.id)|\(rawValue)"
         if physicalScoreKey == key { return }
         physicalScoreKey = key
         physicalScoreTask?.cancel()

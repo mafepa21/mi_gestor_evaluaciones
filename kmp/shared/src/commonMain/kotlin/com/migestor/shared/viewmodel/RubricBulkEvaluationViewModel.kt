@@ -55,15 +55,16 @@ class RubricBulkEvaluationViewModel(
                 // rubrica se mezclaba en el estado de esta hoja masiva, y el siguiente
                 // auto-save volcaba esa mezcla en la columna equivocada.
                 if (event.rubricId == rubricId && event.columnId == current.columnId) {
-                    val updatedAssessments = current.assessments.toMutableMap()
-                    val studentAssessments = updatedAssessments[event.studentId]?.toMutableMap() ?: mutableMapOf()
-                    
-                    // Solo actualizar si es un cambio que no tenemos o si queremos forzar sync
-                    studentAssessments.putAll(event.selectedLevels)
-                    updatedAssessments[event.studentId] = studentAssessments
-                    
+                    val existingStudentAssessments = current.assessments[event.studentId].orEmpty()
+                    val existingScore = current.scores[event.studentId]
+                    val mergedStudentAssessments = existingStudentAssessments + event.selectedLevels
+                    if (mergedStudentAssessments == existingStudentAssessments && existingScore == event.score) {
+                        return@collect
+                    }
+
+                    val updatedAssessments = current.assessments + (event.studentId to mergedStudentAssessments)
                     val updatedScores = current.scores + (event.studentId to event.score)
-                    
+
                     _uiState.update { it.copy(assessments = updatedAssessments, scores = updatedScores) }
                 }
             }
@@ -239,6 +240,25 @@ class RubricBulkEvaluationViewModel(
             state.copy(assessments = newAssessments, scores = newScores, isSaveSuccessful = false)
         }
         triggerAutoSave(studentId)
+    }
+
+    fun selectLevelForStudents(studentIds: List<Long>, criterionId: Long, levelId: Long) {
+        if (studentIds.isEmpty()) return
+        val distinctIds = studentIds.distinct()
+        _uiState.update { state ->
+            val updatedAssessments = state.assessments.toMutableMap()
+            val updatedScores = state.scores.toMutableMap()
+            for (studentId in distinctIds) {
+                val studentAssessments = updatedAssessments[studentId]?.toMutableMap() ?: mutableMapOf()
+                studentAssessments[criterionId] = levelId
+                updatedAssessments[studentId] = studentAssessments
+                updatedScores[studentId] = calculateScoreForAssessment(state.rubricDetail, studentAssessments)
+            }
+            state.copy(assessments = updatedAssessments, scores = updatedScores, isSaveSuccessful = false)
+        }
+        for (studentId in distinctIds) {
+            triggerAutoSave(studentId)
+        }
     }
 
     fun copyAssessment(studentId: Long) {

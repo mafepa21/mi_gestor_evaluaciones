@@ -1997,13 +1997,20 @@ extension KmpBridge {
                     let averages: [(studentId: Int64, average: Double)] = (sheet?.rows ?? []).compactMap { row in
                         row.weightedAverage.map { (row.student.id, $0.doubleValue) }
                     }
-                    let groups = try await repositories.notebook.listWorkGroups(classId: id, tabId: nil)
+                    let groups: [NotebookWorkGroup]
+                    let rawMembers: [NotebookWorkGroupMember]
+                    if let sheet {
+                        groups = sheet.workGroups
+                        rawMembers = sheet.workGroupMembers
+                    } else {
+                        groups = try await repositories.notebook.listWorkGroups(classId: id, tabId: nil)
+                        rawMembers = try await repositories.notebook.listWorkGroupMembers(classId: id, tabId: nil)
+                    }
                     var groupNames: [Int64: String] = [:]
                     for group in groups where groupNames[group.id] == nil {
                         groupNames[group.id] = group.name
                     }
-                    let members = try await repositories.notebook.listWorkGroupMembers(classId: id, tabId: nil)
-                        .map { (studentId: $0.studentId, groupId: $0.groupId) }
+                    let members = rawMembers.map { (studentId: $0.studentId, groupId: $0.groupId) }
                     return (index, MacStudentClassScan(
                         schoolClass: schoolClass,
                         roster: roster,
@@ -2761,8 +2768,14 @@ extension KmpBridge {
                 entity: "student_deleted",
                 id: "\(studentId)",
                 updatedAtEpochMs: nowEpochMs,
-                payload: ["id": studentId]
+                payload: ["id": studentId],
+                shouldPersist: false,
+                shouldScheduleAutoSync: false
             )
+        }
+        if !studentIds.isEmpty {
+            persistPendingChanges()
+            triggerAutoSyncSoon()
         }
         try await refreshStudentsDirectory()
         try await refreshDashboard()
@@ -2770,24 +2783,37 @@ extension KmpBridge {
 
     func listClassesForStudent(studentId: Int64) async throws -> [SchoolClass] {
         let allClasses = try await container.classesRepository.listClasses()
-        var matched: [SchoolClass] = []
-        for schoolClass in allClasses {
-            let roster = try await container.classesRepository.listStudentsInClass(classId: schoolClass.id)
-            if roster.contains(where: { $0.id == studentId }) {
-                matched.append(schoolClass)
+        let classesRepo = container.classesRepository
+        return try await withThrowingTaskGroup(of: (Int, SchoolClass?).self) { group in
+            for (index, schoolClass) in allClasses.enumerated() {
+                group.addTask { @MainActor in
+                    let roster = try await classesRepo.listStudentsInClass(classId: schoolClass.id)
+                    return (index, roster.contains(where: { $0.id == studentId }) ? schoolClass : nil)
+                }
             }
+            var indexed: [(Int, SchoolClass)] = []
+            for try await (index, matched) in group {
+                if let matched { indexed.append((index, matched)) }
+            }
+            return indexed.sorted { $0.0 < $1.0 }.map(\.1)
         }
-        return matched
     }
 
     func unassignedStudentIds() async throws -> Set<Int64> {
         let allClasses = try await container.classesRepository.listClasses()
-        var assignedIds = Set<Int64>()
-        for schoolClass in allClasses {
-            let roster = try await container.classesRepository.listStudentsInClass(classId: schoolClass.id)
-            for student in roster {
-                assignedIds.insert(student.id)
+        let classesRepo = container.classesRepository
+        let assignedIds = try await withThrowingTaskGroup(of: [Int64].self) { group in
+            for schoolClass in allClasses {
+                group.addTask { @MainActor in
+                    let roster = try await classesRepo.listStudentsInClass(classId: schoolClass.id)
+                    return roster.map(\.id)
+                }
             }
+            var result = Set<Int64>()
+            for try await ids in group {
+                result.formUnion(ids)
+            }
+            return result
         }
         let allStudents = try await container.studentsRepository.listStudents()
         return Set(allStudents.map(\.id)).subtracting(assignedIds)

@@ -114,7 +114,7 @@ final class LanSyncClient {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        request.timeoutInterval = 25
+        request.timeoutInterval = sinceEpochMs == 0 ? 180 : 45
         let (data, response) = try await executeDataTask(
             request: request,
             pinnedFingerprint: pinnedFingerprint,
@@ -258,6 +258,43 @@ final class LanSyncClient {
         return data
     }
 
+    func fetchWebSubmissionAssets(host: String, token: String, pinnedFingerprint: String?) async throws -> Data {
+        let url = try buildURL(host: Self.normalizeHost(host), path: "/sync/web-submissions-assets")
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.timeoutInterval = 25
+        let (data, response) = try await executeDataTask(
+            request: request,
+            pinnedFingerprint: pinnedFingerprint,
+            operation: "web-submissions-assets-get",
+            host: host
+        )
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw NSError(domain: "Sync", code: -213, userInfo: [NSLocalizedDescriptionKey: "No se pudieron descargar los enlaces y claves de Entregas web."])
+        }
+        return data
+    }
+
+    func uploadWebSubmissionAssets(host: String, token: String, data: Data, pinnedFingerprint: String?) async throws {
+        let url = try buildURL(host: Self.normalizeHost(host), path: "/sync/web-submissions-assets")
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = data
+        request.timeoutInterval = 25
+        let (_, response) = try await executeDataTask(
+            request: request,
+            pinnedFingerprint: pinnedFingerprint,
+            operation: "web-submissions-assets-post",
+            host: host
+        )
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw NSError(domain: "Sync", code: -214, userInfo: [NSLocalizedDescriptionKey: "No se pudieron subir los enlaces y claves de Entregas web."])
+        }
+    }
+
     func fingerprint(
         host: String,
         token: String,
@@ -377,18 +414,22 @@ final class LanSyncClient {
         return resp?.status ?? "unknown"
     }
 
-    private func makeSession(pinnedFingerprint: String?) -> URLSession {
+    private func makeSession(
+        pinnedFingerprint: String?,
+        requestTimeout: TimeInterval
+    ) -> (URLSession, PinnedTLSDelegate) {
         let delegate = PinnedTLSDelegate(pinnedFingerprint: pinnedFingerprint)
         let config = URLSessionConfiguration.ephemeral
-        config.timeoutIntervalForRequest = 30
-        config.timeoutIntervalForResource = 60
+        config.timeoutIntervalForRequest = max(30, requestTimeout)
+        config.timeoutIntervalForResource = max(300, requestTimeout * 2)
         config.waitsForConnectivity = false
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
-        return URLSession(
+        let session = URLSession(
             configuration: config,
             delegate: delegate,
             delegateQueue: nil
         )
+        return (session, delegate)
     }
 
     private func buildURL(
@@ -431,13 +472,23 @@ final class LanSyncClient {
         operation: String,
         host: String
     ) async throws -> (Data, URLResponse) {
-        let session = makeSession(pinnedFingerprint: pinnedFingerprint)
+        let (session, delegate) = makeSession(
+            pinnedFingerprint: pinnedFingerprint,
+            requestTimeout: request.timeoutInterval
+        )
         do {
             let result = try await session.data(for: request)
             session.finishTasksAndInvalidate()
             return result
         } catch let urlError as URLError {
             session.invalidateAndCancel()
+            if delegate.didRejectCertificateMismatch {
+                throw NSError(
+                    domain: "Sync",
+                    code: -214,
+                    userInfo: [NSLocalizedDescriptionKey: "El certificado TLS del Mac ha cambiado. En Ajustes › Sync LAN pulsa «Desvincular» y vuelve a emparejar con el PIN."]
+                )
+            }
             if urlError.code == .timedOut {
                 throw NSError(
                     domain: "Sync",
@@ -573,6 +624,14 @@ final class IosKeychainStore {
 
 final class PinnedTLSDelegate: NSObject, URLSessionDelegate, URLSessionTaskDelegate {
     private let pinnedFingerprint: String?
+    private let lock = NSLock()
+    private var rejectedCertificateMismatch = false
+
+    var didRejectCertificateMismatch: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return rejectedCertificateMismatch
+    }
 
     init(pinnedFingerprint: String?) {
         self.pinnedFingerprint = pinnedFingerprint?.lowercased()
@@ -611,6 +670,9 @@ final class PinnedTLSDelegate: NSObject, URLSessionDelegate, URLSessionTaskDeleg
             let certData = SecCertificateCopyData(certificate) as Data
             let computed = SHA256.hash(data: certData).map { String(format: "%02x", $0) }.joined()
             guard computed == pinnedFingerprint else {
+                lock.lock()
+                rejectedCertificateMismatch = true
+                lock.unlock()
                 completionHandler(.cancelAuthenticationChallenge, nil)
                 return
             }

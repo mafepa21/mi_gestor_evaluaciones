@@ -26,6 +26,7 @@ import kotlin.test.assertTrue
 class LiveRoutesTest {
     private val localToken = "mac-app-local-live-test-token"
     private lateinit var tempDbFile: File
+    private lateinit var tempAppDataDir: File
     private lateinit var driver: JdbcSqliteDriver
     private lateinit var server: LocalSyncServer
     private var port = 0
@@ -41,6 +42,7 @@ class LiveRoutesTest {
     @Before
     fun setUp() {
         tempDbFile = File.createTempFile("test_live_db_", ".db")
+        tempAppDataDir = java.nio.file.Files.createTempDirectory("migestor_live_test_").toFile()
         driver = JdbcSqliteDriver("jdbc:sqlite:${tempDbFile.absolutePath}")
         AppDatabase.Schema.create(driver)
         driver.execute(null, "PRAGMA user_version = ${AppDatabase.Schema.version}", 0)
@@ -50,6 +52,7 @@ class LiveRoutesTest {
             container = KmpContainer(driver),
             secureStoreServiceName = "com.migestor.sync.test",
             localClientToken = localToken,
+            appDataDir = tempAppDataDir,
         )
         server.start()
         server.revokePairing()
@@ -74,6 +77,7 @@ class LiveRoutesTest {
         server.stop()
         driver.close()
         tempDbFile.delete()
+        tempAppDataDir.deleteRecursively()
     }
 
     private fun open(path: String, method: String, token: String? = null): HttpsURLConnection {

@@ -720,33 +720,43 @@ class SqlDelightSyncAdapter(
         }
 
         // ── Evaluaciones de rúbrica (assessments individuales) ────────────────
-        // Iteramos las clases → las evaluaciones del tipo rúbrica → los alumnos → los assessments
+        // Consultamos por evaluación en bloque (`selectRubricAssessmentsForStudents`) en vez
+        // de lanzar miles de consultas individuales por alumno × evaluación.
         classes.forEach { schoolClass ->
-            container.evaluationsRepository.listClassEvaluations(schoolClass.id)
+            val rubricEvaluations = container.evaluationsRepository.listClassEvaluations(schoolClass.id)
                 .filter { it.rubricId != null }
-                .forEach { evaluation ->
-                    container.classesRepository.listStudentsInClass(schoolClass.id).forEach { student ->
-                        container.rubricsRepository.listRubricAssessments(student.id, evaluation.id)
-                            .forEach { assessment ->
-                                val assessmentUpdatedAt = assessment.trace.updatedAt.toEpochMilliseconds()
-                                if (assessmentUpdatedAt > sinceEpochMs) {
-                                    changes += SyncChange(
-                                        entity = "rubric_assessment",
-                                        id = "${assessment.studentId}-${assessment.evaluationId}-${assessment.criterionId}",
-                                        updatedAtEpochMs = assessmentUpdatedAt,
-                                        deviceId = assessment.trace.deviceId ?: localDeviceId,
-                                        payload = buildJsonObject {
-                                            put("studentId", JsonPrimitive(assessment.studentId))
-                                            put("evaluationId", JsonPrimitive(assessment.evaluationId))
-                                            put("criterionId", JsonPrimitive(assessment.criterionId))
-                                            put("levelId", JsonPrimitive(assessment.levelId))
-                                            assessment.measuredValue?.let { put("measuredValue", JsonPrimitive(it)) }
-                                        }.toString(),
-                                    )
-                                }
+            if (rubricEvaluations.isEmpty()) return@forEach
+            val studentIds = container.classesRepository.listStudentsInClass(schoolClass.id).map { it.id }
+            if (studentIds.isEmpty()) return@forEach
+            val studentChunks = studentIds.chunked(400)
+            rubricEvaluations.forEach { evaluation ->
+                studentChunks.forEach { chunk ->
+                    container.database.appDatabaseQueries
+                        .selectRubricAssessmentsForStudents(
+                            evaluation_id = evaluation.id,
+                            student_id = chunk,
+                        )
+                        .executeAsList()
+                        .forEach { row ->
+                            val assessmentUpdatedAt = row.updated_at_epoch_ms
+                            if (assessmentUpdatedAt > sinceEpochMs) {
+                                changes += SyncChange(
+                                    entity = "rubric_assessment",
+                                    id = "${row.student_id}-${row.evaluation_id}-${row.criterion_id}",
+                                    updatedAtEpochMs = assessmentUpdatedAt,
+                                    deviceId = row.device_id ?: localDeviceId,
+                                    payload = buildJsonObject {
+                                        put("studentId", JsonPrimitive(row.student_id))
+                                        put("evaluationId", JsonPrimitive(row.evaluation_id))
+                                        put("criterionId", JsonPrimitive(row.criterion_id))
+                                        put("levelId", JsonPrimitive(row.level_id))
+                                        row.measured_value?.let { put("measuredValue", JsonPrimitive(it)) }
+                                    }.toString(),
+                                )
                             }
-                    }
+                        }
                 }
+            }
         }
 
         // ── Eventos del calendario (globales) ─────────────────────────────────
@@ -1378,12 +1388,13 @@ class SqlDelightSyncAdapter(
         // creyendo que el Mac las tenía. Las aplica `SchoolRecordsSync`, igual que en Apple.
         val (recordChanges, nonRecordChanges) = changes.partition { SchoolRecordsSync.handles(it.entity) }
         val (moduleChanges, otherChanges) = nonRecordChanges.partition { ModuleRecordsSync.handles(it.entity) }
+        val (webFormChanges, preModuleChanges) = moduleChanges.partition { it.entity == ModuleRecordsSync.WEB_FORM_BUNDLE }
         val recordsAck = schoolRecords.applyAll(recordChanges)
-        val modulesAck = moduleRecords.applyAll(moduleChanges)
-        var applied = recordsAck.applied + modulesAck.applied
-        var conflicts = recordsAck.conflictsResolvedByLww + modulesAck.conflictsResolvedByLww
-        var ignored = recordsAck.ignored + modulesAck.ignored
-        var failed = recordsAck.failed + modulesAck.failed
+        val preModulesAck = moduleRecords.applyAll(preModuleChanges)
+        var applied = recordsAck.applied + preModulesAck.applied
+        var conflicts = recordsAck.conflictsResolvedByLww + preModulesAck.conflictsResolvedByLww
+        var ignored = recordsAck.ignored + preModulesAck.ignored
+        var failed = recordsAck.failed + preModulesAck.failed
 
         otherChanges.forEach { change ->
             val payload = runCatching { json.parseToJsonElement(change.payload).jsonObject }.getOrNull()
@@ -2621,6 +2632,16 @@ class SqlDelightSyncAdapter(
         // cuando ya se han aplicado también los registros `student` (que traen su marca).
         if (changes.any { it.entity == SchoolRecordsSync.STUDENT_INJURIES || it.entity == "student" }) {
             runCatching { container.studentInjuries.reconcileFlags() }
+        }
+
+        // Formularios web después de `otherChanges`: dependen de clases, alumnos,
+        // columnas del cuaderno e ítems de instrumentos aplicados en el mismo lote.
+        if (webFormChanges.isNotEmpty()) {
+            val webAck = moduleRecords.applyAll(webFormChanges)
+            applied += webAck.applied
+            conflicts += webAck.conflictsResolvedByLww
+            ignored += webAck.ignored
+            failed += webAck.failed
         }
 
         return SyncAck(

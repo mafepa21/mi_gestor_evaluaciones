@@ -198,6 +198,20 @@ class ModuleRecordsSync(
             }
         }
 
+        // Formularios web (instancia + alias + mapa de items + coevaluación + ledger).
+        container.webSubmissionsRepository.listAllFormInstances().forEach { instance ->
+            val ledger = container.webSubmissionsRepository.listLedgerForForm(instance.formInstanceId)
+            val maxLedgerEpoch = ledger.maxOfOrNull { it.importedAtEpochMs } ?: 0L
+            val updatedAt = maxOf(instance.updatedAtEpochMs, instance.createdAtEpochMs, maxLedgerEpoch)
+            if (sinceEpochMs != 0L && updatedAt <= sinceEpochMs) return@forEach
+            val aliases = container.webSubmissionsRepository.listAliases(instance.formInstanceId)
+            val itemMap = container.webSubmissionsRepository.listItemMap(instance.formInstanceId)
+            val peerTargets = container.webSubmissionsRepository.listPeerTargets(instance.formInstanceId)
+            emit(WEB_FORM_BUNDLE, instance.formInstanceId, updatedAt, localDeviceId) {
+                webFormBundlePayload(instance, aliases, itemMap, peerTargets, ledger)
+            }
+        }
+
         return Collected(changes, live)
     }
 
@@ -282,6 +296,73 @@ class ModuleRecordsSync(
         })
     }
 
+    private fun JsonObjectBuilder.webFormBundlePayload(
+        instance: com.migestor.shared.repository.WebFormInstance,
+        aliases: List<com.migestor.shared.repository.WebAliasEntry>,
+        itemMap: List<com.migestor.shared.repository.WebItemMapEntry>,
+        peerTargets: List<com.migestor.shared.repository.WebPeerTargetEntry>,
+        ledger: List<com.migestor.shared.repository.WebLedgerEntry>,
+    ) {
+        put("formInstanceId", JsonPrimitive(instance.formInstanceId))
+        put("classId", JsonPrimitive(instance.classId))
+        put("columnId", JsonPrimitive(instance.columnId))
+        put("templateId", instance.templateId?.let(::JsonPrimitive) ?: JsonNull)
+        put("title", JsonPrimitive(instance.title))
+        put("recipientPublicKey", JsonPrimitive(instance.recipientPublicKey))
+        put("privateKeyRef", JsonPrimitive(instance.privateKeyRef))
+        put("publisherPublicKey", instance.publisherPublicKey?.let(::JsonPrimitive) ?: JsonNull)
+        put("expiresAtEpochMs", JsonPrimitive(instance.expiresAtEpochMs))
+        put("revoked", JsonPrimitive(instance.revoked))
+        put("archived", JsonPrimitive(instance.archived))
+        put("manifestJson", JsonPrimitive(instance.manifestJson))
+        put("mode", JsonPrimitive(instance.mode))
+        put("createdAtEpochMs", JsonPrimitive(instance.createdAtEpochMs))
+        put("updatedAtEpochMs", JsonPrimitive(instance.updatedAtEpochMs))
+        put("aliases", buildJsonArray {
+            aliases.forEach { a ->
+                add(buildJsonObject {
+                    put("alias", JsonPrimitive(a.alias))
+                    put("studentId", JsonPrimitive(a.studentId))
+                    put("createdAtEpochMs", JsonPrimitive(a.createdAtEpochMs))
+                })
+            }
+        })
+        put("itemMap", buildJsonArray {
+            itemMap.forEach { m ->
+                add(buildJsonObject {
+                    put("webItemId", JsonPrimitive(m.webItemId))
+                    put("itemId", JsonPrimitive(m.itemId))
+                    put("itemType", JsonPrimitive(m.itemType))
+                })
+            }
+        })
+        put("peerTargets", buildJsonArray {
+            peerTargets.forEach { p ->
+                add(buildJsonObject {
+                    put("evaluatorAlias", JsonPrimitive(p.evaluatorAlias))
+                    put("targetAlias", JsonPrimitive(p.targetAlias))
+                    put("targetStudentId", JsonPrimitive(p.targetStudentId))
+                    put("targetDisplayName", JsonPrimitive(p.targetDisplayName))
+                    put("createdAtEpochMs", JsonPrimitive(p.createdAtEpochMs))
+                })
+            }
+        })
+        put("ledger", buildJsonArray {
+            ledger.forEach { l ->
+                add(buildJsonObject {
+                    put("submissionId", JsonPrimitive(l.submissionId))
+                    put("alias", l.alias?.let(::JsonPrimitive) ?: JsonNull)
+                    put("studentId", l.studentId?.let(::JsonPrimitive) ?: JsonNull)
+                    put("status", JsonPrimitive(l.status))
+                    put("rejectReason", l.rejectReason?.let(::JsonPrimitive) ?: JsonNull)
+                    put("answerCount", JsonPrimitive(l.answerCount))
+                    put("clientSubmittedAtEpochMs", JsonPrimitive(l.clientSubmittedAtEpochMs))
+                    put("importedAtEpochMs", JsonPrimitive(l.importedAtEpochMs))
+                })
+            }
+        })
+    }
+
     // ---------------------------------------------------------------------------
     // APPLY
     // ---------------------------------------------------------------------------
@@ -304,7 +385,10 @@ class ModuleRecordsSync(
                     Outcome.STALE -> conflicts++
                     Outcome.SKIPPED -> ignored++
                 }
-            }.onFailure { failed++ }
+            }.onFailure {
+                println("⚠️ ModuleRecordsSync fallo en ${change.entity}/${change.id}: ${it.message}")
+                failed++
+            }
         }
         return SyncAck(
             applied = applied,
@@ -593,6 +677,149 @@ class ModuleRecordsSync(
                 Outcome.APPLIED
             }
 
+            WEB_FORM_BUNDLE -> {
+                val formId = payload.text("formInstanceId") ?: change.id
+                val classId = payload.long("classId") ?: return Outcome.SKIPPED
+                val columnId = payload.text("columnId") ?: return Outcome.SKIPPED
+                val classExists = queries.selectAllClassesIncludingArchived().executeAsList().any { it.id == classId }
+                val columnExists = classExists && queries.selectColumnsByClass(classId).executeAsList().any { it.id == columnId }
+
+                val studentIdsInDb = queries.selectAllStudents().executeAsList().map { it.id }.toSet()
+                val itemIdsInCol = container.notebookInstrumentsRepository
+                    .getTemplateForColumn(columnId)
+                    ?.items
+                    ?.map { it.id }
+                    ?.toSet()
+                    ?: emptySet()
+
+                val existingInstance = container.webSubmissionsRepository.getFormInstance(formId)
+                val incomingUpdatedAt = payload.long("updatedAtEpochMs") ?: updatedAt
+
+                val incomingAliases = payload["aliases"]?.takeIf { it !is JsonNull }?.jsonArray.orEmpty().mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val alias = obj.text("alias") ?: return@mapNotNull null
+                    val sid = obj.long("studentId") ?: return@mapNotNull null
+                    if (sid !in studentIdsInDb) return@mapNotNull null
+                    com.migestor.shared.repository.WebAliasEntry(
+                        alias = alias,
+                        studentId = sid,
+                        createdAtEpochMs = obj.long("createdAtEpochMs") ?: 0L,
+                    )
+                }
+                val incomingItemMap = payload["itemMap"]?.takeIf { it !is JsonNull }?.jsonArray.orEmpty().mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val webItemId = obj.text("webItemId") ?: return@mapNotNull null
+                    val itemId = obj.text("itemId") ?: return@mapNotNull null
+                    if (itemId !in itemIdsInCol) return@mapNotNull null
+                    com.migestor.shared.repository.WebItemMapEntry(
+                        webItemId = webItemId,
+                        itemId = itemId,
+                        itemType = obj.text("itemType") ?: return@mapNotNull null,
+                    )
+                }
+                val incomingPeerTargets = payload["peerTargets"]?.takeIf { it !is JsonNull }?.jsonArray.orEmpty().mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val evalAlias = obj.text("evaluatorAlias") ?: return@mapNotNull null
+                    val targetAlias = obj.text("targetAlias") ?: return@mapNotNull null
+                    val targetSid = obj.long("targetStudentId") ?: return@mapNotNull null
+                    if (targetSid !in studentIdsInDb) return@mapNotNull null
+                    com.migestor.shared.repository.WebPeerTargetEntry(
+                        evaluatorAlias = evalAlias,
+                        targetAlias = targetAlias,
+                        targetStudentId = targetSid,
+                        targetDisplayName = obj.text("targetDisplayName").orEmpty(),
+                        createdAtEpochMs = obj.long("createdAtEpochMs") ?: 0L,
+                    )
+                }
+                val incomingLedger = payload["ledger"]?.takeIf { it !is JsonNull }?.jsonArray.orEmpty().mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val submissionId = obj.text("submissionId") ?: return@mapNotNull null
+                    com.migestor.shared.repository.WebLedgerEntry(
+                        submissionId = submissionId,
+                        formInstanceId = formId,
+                        alias = obj.text("alias"),
+                        studentId = obj.long("studentId"),
+                        status = obj.text("status") ?: "IMPORTED",
+                        rejectReason = obj.text("rejectReason"),
+                        answerCount = obj.long("answerCount") ?: 0L,
+                        clientSubmittedAtEpochMs = obj.long("clientSubmittedAtEpochMs") ?: 0L,
+                        importedAtEpochMs = obj.long("importedAtEpochMs") ?: 0L,
+                    )
+                }
+
+                val existingAliases = container.webSubmissionsRepository.listAliases(formId)
+                val existingItemMap = container.webSubmissionsRepository.listItemMap(formId)
+                val existingPeerTargets = container.webSubmissionsRepository.listPeerTargets(formId)
+                val existingLedgerIds = container.webSubmissionsRepository.listLedgerForForm(formId).map { it.submissionId }.toSet()
+
+                val shouldUpdateInstance = existingInstance == null || incomingUpdatedAt >= existingInstance.updatedAtEpochMs
+                if (shouldUpdateInstance) {
+                    val instance = com.migestor.shared.repository.WebFormInstance(
+                        formInstanceId = formId,
+                        classId = classId,
+                        columnId = columnId,
+                        templateId = payload.text("templateId"),
+                        title = payload.text("title").orEmpty(),
+                        recipientPublicKey = payload.text("recipientPublicKey").orEmpty(),
+                        privateKeyRef = payload.text("privateKeyRef").orEmpty(),
+                        publisherPublicKey = payload.text("publisherPublicKey"),
+                        expiresAtEpochMs = payload.long("expiresAtEpochMs") ?: 0L,
+                        revoked = payload.bool("revoked") ?: false,
+                        archived = payload.bool("archived") ?: false,
+                        manifestJson = payload.text("manifestJson").orEmpty(),
+                        mode = payload.text("mode") ?: "self",
+                        createdAtEpochMs = payload.long("createdAtEpochMs") ?: updatedAt,
+                        updatedAtEpochMs = incomingUpdatedAt,
+                    )
+                    // En producción `PRAGMA foreign_keys = 0`, así que también viajan tareas
+                    // históricas cuya columna se borró después. Si las FKs están activas y falta
+                    // el padre, se omite sin marcar fallo de sync.
+                    val saved = runCatching {
+                        container.webSubmissionsRepository.saveFormInstance(instance)
+                    }
+                    if (saved.isFailure) {
+                        if (!classExists || !columnExists) return Outcome.SKIPPED
+                        saved.getOrThrow()
+                    }
+                    val mergedAliases = (existingAliases + incomingAliases)
+                        .associateBy { it.studentId }
+                        .values
+                        .associateBy { it.alias }
+                        .values
+                        .toList()
+                    val mergedItemMap = (existingItemMap + incomingItemMap).associateBy { it.webItemId }.values.toList()
+                    val mergedPeers = (existingPeerTargets + incomingPeerTargets)
+                        .associateBy { "${it.evaluatorAlias}|${it.targetAlias}" }.values.toList()
+                    if (mergedAliases.isNotEmpty()) container.webSubmissionsRepository.saveAliases(formId, mergedAliases)
+                    if (mergedItemMap.isNotEmpty()) container.webSubmissionsRepository.saveItemMap(formId, mergedItemMap)
+                    if (mergedPeers.isNotEmpty()) container.webSubmissionsRepository.savePeerTargets(formId, mergedPeers)
+                } else {
+                    val existingStudentIds = existingAliases.map { it.studentId }.toSet()
+                    val missingAliases = incomingAliases
+                        .filter { a -> existingAliases.none { it.alias == a.alias } && a.studentId !in existingStudentIds }
+                        .associateBy { it.studentId }
+                        .values
+                        .associateBy { it.alias }
+                        .values
+                        .toList()
+                    val missingItems = incomingItemMap.filter { m -> existingItemMap.none { it.webItemId == m.webItemId } }
+                    val missingPeers = incomingPeerTargets.filter { p ->
+                        existingPeerTargets.none { it.evaluatorAlias == p.evaluatorAlias && it.targetAlias == p.targetAlias }
+                    }
+                    if (missingAliases.isNotEmpty()) container.webSubmissionsRepository.saveAliases(formId, missingAliases)
+                    if (missingItems.isNotEmpty()) container.webSubmissionsRepository.saveItemMap(formId, missingItems)
+                    if (missingPeers.isNotEmpty()) container.webSubmissionsRepository.savePeerTargets(formId, missingPeers)
+                }
+
+                var addedLedger = 0
+                incomingLedger.filter { it.submissionId !in existingLedgerIds }.forEach { entry ->
+                    container.webSubmissionsRepository.recordLedgerEntry(entry)
+                    addedLedger++
+                }
+
+                if (shouldUpdateInstance || addedLedger > 0) Outcome.APPLIED else Outcome.STALE
+            }
+
             else -> Outcome.SKIPPED
         }
     }
@@ -638,12 +865,13 @@ class ModuleRecordsSync(
         const val PE_NOTEBOOK_LINK = "physical_test_notebook_link"
         const val PE_RESULT = "physical_test_result"
         const val QUICK_NOTE_PHRASE = "quick_note_phrase"
+        const val WEB_FORM_BUNDLE = "web_form_bundle"
 
         /** En orden de aplicación: padres antes que hijos. */
         val ENTITIES: List<String> = listOf(
             WEEK_PLAN, INCLUSION_GROUP_SETTING, INCLUSION_TASK,
             PE_DEFINITION, PE_BATTERY, PE_SCALE, PE_ASSIGNMENT, PE_NOTEBOOK_LINK, PE_RESULT,
-            QUICK_NOTE_PHRASE,
+            QUICK_NOTE_PHRASE, WEB_FORM_BUNDLE,
         )
 
         fun handles(entity: String): Boolean = entity in ENTITIES

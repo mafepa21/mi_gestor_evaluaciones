@@ -93,8 +93,14 @@ extension KmpBridge {
                     "studentId": studentId,
                     "classId": classId,
                     "mark": saved.mark.name
-                ]
+                ],
+                shouldPersist: false,
+                shouldScheduleAutoSync: false
             )
+        }
+        if !studentIds.isEmpty {
+            persistPendingChanges()
+            triggerAutoSyncSoon()
         }
         NotificationCenter.default.post(name: .workGroupMarksDidChange, object: nil)
     }

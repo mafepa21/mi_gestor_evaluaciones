@@ -275,12 +275,10 @@ extension NotebookModuleView {
                     )
                 }
                 .onTapGesture {
-                    withAnimation(uiFeatureFlags.interactionAnimation) {
-                        selectedColumnId = column.id
-                        inspectorSelection = nil
-                        focusedCellId = nil
-                        activeChoiceCellId = nil
-                    }
+                    selectedColumnId = column.id
+                    inspectorSelection = nil
+                    focusedCellId = nil
+                    activeChoiceCellId = nil
                 }
                 .contextMenu {
                     columnContextMenu(column, data: data)
@@ -714,7 +712,8 @@ extension NotebookModuleView {
             formulaDisplay: formulaCellDisplay,
             isSelected: isCellSelected,
             isAttendanceQuickMode: isAttendanceQuickMode,
-            reloadToken: rowReloadRevisions[item.student.id, default: 0],
+            reloadToken: rowReloadRevisions[item.student.id, default: 0]
+                &+ cellReloadRevisions[cellFocusId(studentId: item.student.id, columnId: column.id), default: 0],
             onSelect: {
                 selectedColumnId = nil
                 let newCellId = cellFocusId(studentId: item.student.id, columnId: column.id)
@@ -797,7 +796,7 @@ extension NotebookModuleView {
                 )
             },
             onCellSaved: {
-                reloadNotebookRow(item.student.id)
+                reloadNotebookCell(item.student.id, columnId: column.id)
             },
             onAttendanceSaved: {
                 scheduleNotebookSignalsRefresh()

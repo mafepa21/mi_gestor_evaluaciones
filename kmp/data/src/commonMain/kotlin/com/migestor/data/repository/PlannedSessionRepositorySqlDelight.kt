@@ -9,6 +9,7 @@ import app.cash.sqldelight.coroutines.mapToList
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 class PlannedSessionRepositorySqlDelight(
     private val db: AppDatabase
@@ -41,16 +42,16 @@ class PlannedSessionRepositorySqlDelight(
         schoolClassId: Long,
         startDate: LocalDate,
         endDate: LocalDate
-    ): List<PlannedSession> {
-        return db.plannerQueries.selectPlannedSessionsForClass(
+    ): List<PlannedSession> = withContext(Dispatchers.Default) {
+        db.plannerQueries.selectPlannedSessionsForClass(
             school_class_id = schoolClassId,
             date = startDate.toString(),
             date_ = endDate.toString()
         ).executeAsList().map { it.toDomain() }
     }
 
-    override suspend fun getAllSessions(startDate: LocalDate, endDate: LocalDate): List<PlannedSession> {
-        return db.plannerQueries.selectPlannedSessionsForRange(
+    override suspend fun getAllSessions(startDate: LocalDate, endDate: LocalDate): List<PlannedSession> = withContext(Dispatchers.Default) {
+        db.plannerQueries.selectPlannedSessionsForRange(
             date = startDate.toString(),
             date_ = endDate.toString()
         ).executeAsList().map { it.toDomain() }
@@ -81,11 +82,11 @@ class PlannedSessionRepositorySqlDelight(
         notes = notes
     )
 
-    override suspend fun existsAt(schoolClassId: Long, date: LocalDate, startTime: String): Boolean {
-        return db.plannerQueries.existsPlannedSession(schoolClassId, date.toString(), startTime).executeAsOne()
+    override suspend fun existsAt(schoolClassId: Long, date: LocalDate, startTime: String): Boolean = withContext(Dispatchers.Default) {
+        db.plannerQueries.existsPlannedSession(schoolClassId, date.toString(), startTime).executeAsOne()
     }
 
-    override suspend fun insert(session: PlannedSession): Long {
+    override suspend fun insert(session: PlannedSession): Long = withContext(Dispatchers.Default) {
         db.plannerQueries.insertPlannedSession(
             teaching_unit_id = session.teachingUnitId,
             school_class_id = session.schoolClassId,
@@ -97,10 +98,10 @@ class PlannedSessionRepositorySqlDelight(
             resources = session.resources,
             notes = session.notes
         )
-        return db.plannerQueries.lastInsertedId().executeAsOne()
+        db.plannerQueries.lastInsertedId().executeAsOne()
     }
 
-    override suspend fun update(session: PlannedSession) {
+    override suspend fun update(session: PlannedSession) = withContext(Dispatchers.Default) {
         db.plannerQueries.updatePlannedSession(
             title = session.title,
             objectives = session.objectives,
@@ -110,19 +111,19 @@ class PlannedSessionRepositorySqlDelight(
         )
     }
 
-    override suspend fun delete(sessionId: Long) {
+    override suspend fun delete(sessionId: Long) = withContext(Dispatchers.Default) {
         db.plannerQueries.deletePlannedSession(sessionId)
     }
 
-    override suspend fun deleteSessions(sessionIds: List<Long>) {
-        if (sessionIds.isEmpty()) return
+    override suspend fun deleteSessions(sessionIds: List<Long>) = withContext(Dispatchers.Default) {
+        if (sessionIds.isEmpty()) return@withContext
         db.transaction {
             sessionIds.forEach { db.plannerQueries.deletePlannedSession(it) }
         }
     }
 
-    override suspend fun bulkUpsertOrReplacePlannedSessions(sessions: List<PlannedSession>): List<Long> {
-        if (sessions.isEmpty()) return emptyList()
+    override suspend fun bulkUpsertOrReplacePlannedSessions(sessions: List<PlannedSession>): List<Long> = withContext(Dispatchers.Default) {
+        if (sessions.isEmpty()) return@withContext emptyList()
         val groupedByClass = sessions.groupBy { it.schoolClassId }
         val insertedIds = mutableListOf<Long>()
         db.transaction {
@@ -153,6 +154,6 @@ class PlannedSessionRepositorySqlDelight(
                 }
             }
         }
-        return insertedIds
+        insertedIds
     }
 }

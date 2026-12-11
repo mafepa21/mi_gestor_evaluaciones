@@ -731,8 +731,11 @@ class NotebookConfigRepositorySqlDelight(
         tabId: String,
         studentIds: List<Long>,
     ) = withContext(Dispatchers.Default) {
-        studentIds.forEach { studentId ->
-            db.appDatabaseQueries.deleteWorkGroupMemberByStudent(classId, studentId)
+        if (studentIds.isEmpty()) return@withContext
+        db.transaction {
+            studentIds.forEach { studentId ->
+                db.appDatabaseQueries.deleteWorkGroupMemberByStudent(classId, studentId)
+            }
         }
         NotebookRefreshBus.emitRefresh()
     }

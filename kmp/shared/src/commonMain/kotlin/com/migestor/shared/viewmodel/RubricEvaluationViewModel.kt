@@ -182,29 +182,44 @@ class RubricEvaluationViewModel(
 
     /** Nivel elegido a mano. Si no cuadra con el tiempo medido, el tiempo deja de valer y se quita. */
     fun selectLevel(criterionId: Long, levelId: Long) {
-        val state = _uiState.value
-        val measured = state.measuredValues[criterionId]
-        if (measured != null) {
-            val criterion = state.rubricDetail?.criteria?.firstOrNull { it.criterion.id == criterionId }
-            val timedLevel = criterion?.let { RubricTiming.parse(it.criterion.timingConfig)?.levelFor(measured, it.levels) }
-            if (timedLevel?.id != levelId) {
-                _uiState.update { it.copy(measuredValues = it.measuredValues - criterionId) }
+        _uiState.update { state ->
+            val measured = state.measuredValues[criterionId]
+            val updatedMeasured = if (measured != null) {
+                val criterion = state.rubricDetail?.criteria?.firstOrNull { it.criterion.id == criterionId }
+                val timedLevel = criterion?.let { RubricTiming.parse(it.criterion.timingConfig)?.levelFor(measured, it.levels) }
+                if (timedLevel?.id != levelId) state.measuredValues - criterionId else state.measuredValues
+            } else {
+                state.measuredValues
             }
+            applyLevelToState(state.copy(measuredValues = updatedMeasured), criterionId, levelId)
         }
-        applyLevel(criterionId, levelId)
     }
 
-    private fun applyLevel(criterionId: Long, levelId: Long) {
-        _uiState.update { state ->
-            val newSelected = state.selectedLevels + (criterionId to levelId)
-            state.copy(selectedLevels = newSelected, isSaveSuccessful = false, shouldDismissDialog = false)
-        }
-        try {
-            calculateScore()
+    private fun applyLevelToState(state: RubricEvaluationUiState, criterionId: Long, levelId: Long): RubricEvaluationUiState {
+        val newSelected = state.selectedLevels + (criterionId to levelId)
+        val computedScore = try {
+            val rubricDetail = state.rubricDetail
+            if (rubricDetail == null) {
+                state.totalScore
+            } else if (newSelected.isEmpty()) {
+                0.0
+            } else {
+                kotlin.math.round(rubricDetail.calculateScore(newSelected) * 100) / 100.0
+            }
         } catch (e: Exception) {
-            // Log error but don't crash
-            _uiState.update { it.copy(error = "Error al calcular nota: ${e.message}") }
+            return state.copy(
+                selectedLevels = newSelected,
+                isSaveSuccessful = false,
+                shouldDismissDialog = false,
+                error = "Error al calcular nota: ${e.message}"
+            )
         }
+        return state.copy(
+            selectedLevels = newSelected,
+            totalScore = computedScore,
+            isSaveSuccessful = false,
+            shouldDismissDialog = false
+        )
     }
 
     /**
@@ -214,8 +229,13 @@ class RubricEvaluationViewModel(
     fun recordMeasurement(criterionId: Long, seconds: Double): Long? {
         val criterion = _uiState.value.rubricDetail?.criteria?.firstOrNull { it.criterion.id == criterionId } ?: return null
         val level = RubricTiming.parse(criterion.criterion.timingConfig)?.levelFor(seconds, criterion.levels) ?: return null
-        _uiState.update { it.copy(measuredValues = it.measuredValues + (criterionId to seconds)) }
-        applyLevel(criterionId, level.id)
+        _uiState.update { state ->
+            applyLevelToState(
+                state.copy(measuredValues = state.measuredValues + (criterionId to seconds)),
+                criterionId,
+                level.id
+            )
+        }
         return level.id
     }
 

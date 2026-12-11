@@ -224,7 +224,11 @@ struct NotebookGroupManagementSheet: View {
                 #endif
             }
             .onAppear {
+                bridge.notebookViewModel.setReactiveReloadPaused(paused: true)
                 loadClassLearningSituations()
+            }
+            .onDisappear {
+                bridge.notebookViewModel.setReactiveReloadPaused(paused: false)
             }
         }
     }

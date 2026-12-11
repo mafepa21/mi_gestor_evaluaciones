@@ -365,7 +365,6 @@ struct RubricEvaluationView: View {
             manual: true,
             emitNotebookRefresh: true,
             onSuccess: {
-                bridge.refreshCurrentNotebook()
                 closeRubric()
             }
         )

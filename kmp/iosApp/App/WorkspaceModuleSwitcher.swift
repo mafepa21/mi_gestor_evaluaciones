@@ -110,7 +110,9 @@ extension AppWorkspaceShell {
             )
                 .kmpBridgeEnvironment(bridge)
         case .webSubmissions:
-            WebSubmissionsIPadInfoView()
+            WebSubmissionsWorkspaceView()
+                .padding(24)
+                .kmpBridgeEnvironment(bridge)
         case .rubrics:
             RubricsWorkspaceView(
                 selectedClassId: $selectedClassId,

@@ -140,6 +140,7 @@
 		222F4CC9DDF44595FCE1D357 /* NotebookPhysicalTestCell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50C4460C7D5F34D67206476A /* NotebookPhysicalTestCell.swift */; };
 		22A0A3DC73CB669DF9914A08 /* PerfLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3A6585B3DD2F80359E49B7B /* PerfLog.swift */; };
 		233E4313DEDDC02CD056C9CA /* AppleFoundationContextualAIService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14C238867D14FCB6C59390D5 /* AppleFoundationContextualAIService.swift */; };
+		2356BCB6B4C3D68D8DE968B5 /* WebSubmissionTaskDetailPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3181052B0C070F52639942A9 /* WebSubmissionTaskDetailPane.swift */; };
 		246E61222B69972450E2057A /* WebPortalCardsPDFRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 39A132FCED683A59CAC95051 /* WebPortalCardsPDFRenderer.swift */; };
 		2488DE46081B98631BCC334D /* NotebookColumnStatisticsSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FDEB71116492CCC22B09906C /* NotebookColumnStatisticsSheet.swift */; };
 		24CE11CD926F694D56F3EAFA /* SupportMeasureGroupOverviewSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C58CFF01D452588EAF8D687 /* SupportMeasureGroupOverviewSheet.swift */; };
@@ -305,6 +306,7 @@
 		4AC1771E6AF8DC56F9B16D82 /* PlannerWorkspaceViewModel+AutoStatus.swift in Sources */ = {isa = PBXBuildFile; fileRef = 666F9AAA1EB484C6A9C66752 /* PlannerWorkspaceViewModel+AutoStatus.swift */; };
 		4ACE9DD2250D2D877FFF474C /* SdaTournamentsOverviewTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5C8730605D67F558646673D /* SdaTournamentsOverviewTests.swift */; };
 		4B6BC59B1BB1FD90B2E7C525 /* SdaTournamentLiveView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E872368F9FF913D1CF75FFC /* SdaTournamentLiveView.swift */; };
+		4C365B9AF7500909776D6C84 /* WebSubmissionTrackingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC19CAD3D9D5A4918E35871 /* WebSubmissionTrackingTests.swift */; };
 		4C3D5628A5A4E5CC5BD4AC97 /* AppleBackupIntegrityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E507A59A000F4DE5BCE342F9 /* AppleBackupIntegrityTests.swift */; };
 		4C82A920DFE3D14AF5222276 /* AttendanceMatrixStatsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B08243F19E14DB7BCAC9CADA /* AttendanceMatrixStatsTests.swift */; };
 		4C93E6EEABA8039497074614 /* LearningSituationDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 16E3DD63D6D3D2C2C4A53366 /* LearningSituationDetailView.swift */; };
@@ -362,6 +364,7 @@
 		56941D23D5A126DEAF18FE87 /* WebPortalTournamentsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C5BDF260D45EF7BC6C8C33 /* WebPortalTournamentsTests.swift */; };
 		56AC9CE1CBF37A30F9BCA8DA /* PlannerSessionDetailSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = E409AC49E4C2F349EEC469ED /* PlannerSessionDetailSheet.swift */; };
 		56B948961FB1B6041C2051DE /* TournamentPlanEstimatorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D519FB48543599E5BCF1E317 /* TournamentPlanEstimatorTests.swift */; };
+		56CB34DD42933564AFC26F48 /* WebSubmissionLanSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0740BF9CCC7C53BCB721CBD /* WebSubmissionLanSync.swift */; };
 		56CECBBAFBCC4A8C23E1265A /* TournamentLivePublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C61F9B6EB61382B5DAE59E /* TournamentLivePublisher.swift */; };
 		57013DCF714A77AEBF606AA2 /* WebPortalTournaments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C12513DBFCD6438AC53BD51 /* WebPortalTournaments.swift */; };
 		575F872AB42351EA1601BB72 /* KmpBridge+ContextualAI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44BE29B25A1BD3726E186BDF /* KmpBridge+ContextualAI.swift */; };
@@ -569,6 +572,7 @@
 		863914B7E9419F838E1AA8B0 /* KmpBridge+WorkGroupMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 826C73D54773EA5512792FAF /* KmpBridge+WorkGroupMarks.swift */; };
 		864BD267739CF9BC84E41BB1 /* AppleAIOrchestrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D47CE5CC1A1F907BFA2E477 /* AppleAIOrchestrator.swift */; };
 		867593B8E7A8FA4FE268F0B9 /* PlannerWorkspaceViewModel+WeekBoard.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC2F0852F9CAA60482FA9785 /* PlannerWorkspaceViewModel+WeekBoard.swift */; };
+		867727D4AB4DF5C798ABF837 /* WebSubmissionTracking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C83BD48E59D729AF72DDC7 /* WebSubmissionTracking.swift */; };
 		86BC90A2A4604BC6B4545E27 /* IPadWorkspaceShell.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74BD0F6DDCBB48B737A44D3C /* IPadWorkspaceShell.swift */; };
 		86C8FB2E52F5938D3A649E73 /* Standings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 259F3F668AC70D848E969E56 /* Standings.swift */; };
 		8732B0DE8878EA7C60401634 /* PhysicalTestsImportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 61F9E44A4A39D3D69D2B12DF /* PhysicalTestsImportService.swift */; };
@@ -883,6 +887,7 @@
 		CF773AC74335C28BD427802B /* LibraryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 285AF1EE7BB0C35736F55E19 /* LibraryView.swift */; };
 		CFA503469F73FB18B2A86ED0 /* SdaTournamentRegistrationSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E434EA66FBDF6E6E292FB1D /* SdaTournamentRegistrationSheet.swift */; };
 		D03BDDCBAA284944F7695306 /* KmpBridge+Tournaments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D36E2B0E0781B7DF8B043A2 /* KmpBridge+Tournaments.swift */; };
+		D0410EAC6C86E194C994DE98 /* WebSubmissionTracking.swift in Sources */ = {isa = PBXBuildFile; fileRef = 59C83BD48E59D729AF72DDC7 /* WebSubmissionTracking.swift */; };
 		D046DAAE0687D86ADC219084 /* TournamentLivePublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3C61F9B6EB61382B5DAE59E /* TournamentLivePublisher.swift */; };
 		D057BFC554BFD9611D1A3E7E /* CoreMLPatternDetectionService.swift in Sources */ = {isa = PBXBuildFile; fileRef = F34ADE597027656E84F4C74B /* CoreMLPatternDetectionService.swift */; };
 		D05BF5462DD0EA3DF89D927B /* NotebookTopBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = 553BE9C8F245950E744D692A /* NotebookTopBar.swift */; };
@@ -954,6 +959,7 @@
 		E0D4C1A413AD8A52EDFBDCC7 /* AppleFoundationGradeReportService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F839BD15BABC87CD263D846 /* AppleFoundationGradeReportService.swift */; };
 		E11C883BCE69B05FE0FBC324 /* DiaryWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4ED9D8451FE6172EFBD59BC5 /* DiaryWorkspaceView.swift */; };
 		E230B37CCDFB9CF469A3DA72 /* KmpBridge+Injuries.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC070DAB96AAE7CD219CD44B /* KmpBridge+Injuries.swift */; };
+		E263B676416863AC35FDEEB9 /* WebSubmissionTaskDetailPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3181052B0C070F52639942A9 /* WebSubmissionTaskDetailPane.swift */; };
 		E27E8289EECC90601506ADB9 /* NotebookMacLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E833F8E8281D5E3F4BFB0F /* NotebookMacLayout.swift */; };
 		E2ADABA4A2D7196AD73A4549 /* WebPortalPublisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = 189942B4AE6622BAF98B5F34 /* WebPortalPublisher.swift */; };
 		E2CB4ECBBCF7AAA93E919B88 /* NotebookFormulaDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3716454133E66DF1346826BF /* NotebookFormulaDisplay.swift */; };
@@ -988,6 +994,7 @@
 		E87B821CC8CE67E56C40621C /* EvaluationSettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B8AD3A2E943A41407A974460 /* EvaluationSettingsView.swift */; };
 		E8A798B8A71BF860EBB277B7 /* PlannerWorkspaceViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 282FEB62319DAF8B963180EB /* PlannerWorkspaceViewModel.swift */; };
 		E8AE4881FFB88C106A37924D /* PlannerSummaryDashboard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1867CC94618A27E645618888 /* PlannerSummaryDashboard.swift */; };
+		E8D4A568904F800A909E873A /* WebSubmissionLanSync.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0740BF9CCC7C53BCB721CBD /* WebSubmissionLanSync.swift */; };
 		E9032AE57114FF9AB7D4C082 /* MiGestorKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 9B37D82D4C30174CBD843E47 /* MiGestorKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		E91BC30FA503B45C071F768F /* NotebookPhysicalTestColumns.swift in Sources */ = {isa = PBXBuildFile; fileRef = 219B0EF950D696ED946A4368 /* NotebookPhysicalTestColumns.swift */; };
 		E926AEB161E805EBA9172E00 /* NotebookPhysicalCapturePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0C3F75F504027B8A526359E9 /* NotebookPhysicalCapturePanel.swift */; };
@@ -1263,6 +1270,7 @@
 		2FF82C9CFA92B54E8B91CEDB /* EducationalPatternsClassifier.mlmodel */ = {isa = PBXFileReference; lastKnownFileType = file.mlmodel; path = EducationalPatternsClassifier.mlmodel; sourceTree = "<group>"; };
 		3042AD483C9D7A9B0BCE80F8 /* NotebookFocusMode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookFocusMode.swift; sourceTree = "<group>"; };
 		316939D68DF5F8E07E2635E9 /* PlannerSessionGlance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerSessionGlance.swift; sourceTree = "<group>"; };
+		3181052B0C070F52639942A9 /* WebSubmissionTaskDetailPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSubmissionTaskDetailPane.swift; sourceTree = "<group>"; };
 		31AECB606F5DCBC0812F1018 /* WebPortalCardsPDFRendererTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPortalCardsPDFRendererTests.swift; sourceTree = "<group>"; };
 		320C2ED322845177EEDADD11 /* MacBackupsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacBackupsView.swift; sourceTree = "<group>"; };
 		322AEB6CA69B230D20BA10FE /* NotebookClosingReviewSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookClosingReviewSheet.swift; sourceTree = "<group>"; };
@@ -1359,6 +1367,7 @@
 		587E2F96ED1EDE5BB288D186 /* AppleEncryptedBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleEncryptedBackup.swift; sourceTree = "<group>"; };
 		58D7199BBDD6580774907119 /* RubricsReportsWorkspaceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RubricsReportsWorkspaceViews.swift; sourceTree = "<group>"; };
 		58DFD27EF993F3962E6EC657 /* PlannerSessionActualEditSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerSessionActualEditSheet.swift; sourceTree = "<group>"; };
+		59C83BD48E59D729AF72DDC7 /* WebSubmissionTracking.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSubmissionTracking.swift; sourceTree = "<group>"; };
 		5A1D9AC81C126A98FF394DD1 /* TournamentScheduleGenerator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TournamentScheduleGenerator.swift; sourceTree = "<group>"; };
 		5ABD5C416DAF2C9F1BB98CB1 /* MacRubricsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacRubricsView.swift; sourceTree = "<group>"; };
 		5ADD746834EBC2A6B190831A /* PhysicalTestsColumnCreationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicalTestsColumnCreationPolicy.swift; sourceTree = "<group>"; };
@@ -1371,6 +1380,7 @@
 		5DC9EE5348217691F85D9113 /* ProjectionEnglishTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProjectionEnglishTests.swift; sourceTree = "<group>"; };
 		5E0F6E7AC85EFEED1C59841C /* LanSyncBackgroundRefresh.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanSyncBackgroundRefresh.swift; sourceTree = "<group>"; };
 		5EA2D2AD055252AE33611496 /* BackupHistoryList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupHistoryList.swift; sourceTree = "<group>"; };
+		5EC19CAD3D9D5A4918E35871 /* WebSubmissionTrackingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSubmissionTrackingTests.swift; sourceTree = "<group>"; };
 		5F7604B2AA1CFD73A6EA1AF2 /* TournamentProjectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TournamentProjectionModel.swift; sourceTree = "<group>"; };
 		5FB163477150A620CBC0CAC7 /* OnboardingHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingHost.swift; sourceTree = "<group>"; };
 		609332B0F28D26560986C39E /* PilesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilesView.swift; sourceTree = "<group>"; };
@@ -1581,6 +1591,7 @@
 		AEDFA4E9C6FE2D6737FE3983 /* SdaTournamentSupportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SdaTournamentSupportTests.swift; sourceTree = "<group>"; };
 		AEEB5AEB802B224689F0882B /* NotebookModuleOrganization.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookModuleOrganization.swift; sourceTree = "<group>"; };
 		AF82345E1A34DF613A018608 /* WebSubmissionImportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSubmissionImportTests.swift; sourceTree = "<group>"; };
+		B0740BF9CCC7C53BCB721CBD /* WebSubmissionLanSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSubmissionLanSync.swift; sourceTree = "<group>"; };
 		B0746E64BBDE5A93E303F823 /* LearningSituationsComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LearningSituationsComponents.swift; sourceTree = "<group>"; };
 		B0807C62AFA54EB7276D768B /* AssessmentCriteriaDisclosureView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssessmentCriteriaDisclosureView.swift; sourceTree = "<group>"; };
 		B08243F19E14DB7BCAC9CADA /* AttendanceMatrixStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AttendanceMatrixStatsTests.swift; sourceTree = "<group>"; };
@@ -1920,6 +1931,7 @@
 				AF82345E1A34DF613A018608 /* WebSubmissionImportTests.swift */,
 				869391CFDB1C9575306D9A05 /* WebSubmissionInboxTests.swift */,
 				F820A9794C4DB242A462CC03 /* WebSubmissionSharingTests.swift */,
+				5EC19CAD3D9D5A4918E35871 /* WebSubmissionTrackingTests.swift */,
 				776735EBECA401E7250DBD94 /* Recursos */,
 			);
 			path = PlannerTests;
@@ -2135,12 +2147,15 @@
 				FC5FA13C4442E3CA84D9767F /* WebSubmissionImportService.swift */,
 				19FA9C3E34A9BAD4C5C9A446 /* WebSubmissionImportSheet.swift */,
 				7682BF9F312DD4F38A85EC00 /* WebSubmissionInbox.swift */,
+				B0740BF9CCC7C53BCB721CBD /* WebSubmissionLanSync.swift */,
 				CB79EE8F7050ABE5BF09C0BD /* WebSubmissionLinkEmailSheet.swift */,
 				B34A65A8DB96C57F13E8E8DC /* WebSubmissionPublisher.swift */,
 				C520758F3BD01731CA8DD507 /* WebSubmissionPublishSheet.swift */,
 				4C466125BA1B54410C8225D8 /* WebSubmissionStore.swift */,
 				219075A940430441ED71DF42 /* WebSubmissionsWorkspaceView.swift */,
+				3181052B0C070F52639942A9 /* WebSubmissionTaskDetailPane.swift */,
 				B9C2E7C1B3A5F4520E560349 /* WebSubmissionTestBench.swift */,
+				59C83BD48E59D729AF72DDC7 /* WebSubmissionTracking.swift */,
 				58614A71CD194B78A5742B91 /* ML */,
 				2D24215290C1F85ADFEC4C94 /* Tournament */,
 			);
@@ -2556,28 +2571,28 @@
 			path = App;
 			sourceTree = "<group>";
 		};
-		"TEMP_0F381E43-AC31-45F7-BC63-D3C2FAB42383" /* .claude */ = {
+		"TEMP_0B077AC4-DAAC-4562-B676-8DA7837F0442" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = .claude;
 			sourceTree = "<group>";
 		};
-		"TEMP_93A369B0-7091-43E1-8C6B-79A374AA6398" /* .claude */ = {
+		"TEMP_16CF47A9-5EDC-4BC4-83D2-C32802CE6B02" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = .claude;
 			sourceTree = "<group>";
 		};
-		"TEMP_C3741ADC-9EA7-44C6-9D9E-07587AAADB19" /* .claude */ = {
+		"TEMP_276C6D76-BAA9-43EA-8F06-523CFF0823F6" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = .claude;
 			sourceTree = "<group>";
 		};
-		"TEMP_E4081655-6F0C-4281-B744-2B4F35D29E1D" /* .claude */ = {
+		"TEMP_8C7D8947-DE87-4C75-8750-3563963A3944" /* .claude */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -2812,10 +2827,11 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -euo pipefail\nHELPER_APP=\"${SRCROOT}/../commandCenterHelper/build/compose/binaries/main/app/MiGestorCommandCenter.app\"\nDESTINATION=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/MiGestorCommandCenter.app\"\nif [ ! -d \"${HELPER_APP}\" ]; then\n  echo \"error: Command Center helper app not found at ${HELPER_APP}\"\n  exit 1\nfi\nmkdir -p \"$(dirname \"${DESTINATION}\")\"\n/usr/bin/ditto \"${HELPER_APP}\" \"${DESTINATION}\"\n";
+			shellScript = "set -euo pipefail\nHELPER_APP=\"${SRCROOT}/../commandCenterHelper/build/compose/binaries/main/app/MiGestorCommandCenter.app\"\nDESTINATION=\"${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/MiGestorCommandCenter.app\"\nif [ ! -d \"${HELPER_APP}\" ]; then\n  echo \"error: Command Center helper app not found at ${HELPER_APP}\"\n  exit 1\nfi\nmkdir -p \"$(dirname \"${DESTINATION}\")\"\nrm -rf \"${DESTINATION}\"\n/usr/bin/ditto \"${HELPER_APP}\" \"${DESTINATION}\"\n";
 		};
 		FF78BEF6C2A3CCBB345A7E03 /* Build Command Center Helper */ = {
 			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = (
 			);
@@ -2913,6 +2929,7 @@
 				1BB5B1294E60AD563A8AB901 /* WebSubmissionImportTests.swift in Sources */,
 				9D83A1D7E52754F96510EC9E /* WebSubmissionInboxTests.swift in Sources */,
 				78B97083FE9B1750751CDE91 /* WebSubmissionSharingTests.swift in Sources */,
+				4C365B9AF7500909776D6C84 /* WebSubmissionTrackingTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -3403,11 +3420,14 @@
 				DA0078ED4C00E4C02E0A1A3A /* WebSubmissionImportService.swift in Sources */,
 				89F1C57F29E312B15799BEBB /* WebSubmissionImportSheet.swift in Sources */,
 				CB3BE3F89786EA2DB04FB206 /* WebSubmissionInbox.swift in Sources */,
+				E8D4A568904F800A909E873A /* WebSubmissionLanSync.swift in Sources */,
 				96D392BD979115709F2490D6 /* WebSubmissionLinkEmailSheet.swift in Sources */,
 				A88ABCF5BD370BC94DFEC7D3 /* WebSubmissionPublishSheet.swift in Sources */,
 				399D1F96EFE8309BFFFEC681 /* WebSubmissionPublisher.swift in Sources */,
 				A0E98D68463C022246BD23DB /* WebSubmissionStore.swift in Sources */,
+				E263B676416863AC35FDEEB9 /* WebSubmissionTaskDetailPane.swift in Sources */,
 				9FBB4CEAC255A4AFFC7233CB /* WebSubmissionTestBench.swift in Sources */,
+				D0410EAC6C86E194C994DE98 /* WebSubmissionTracking.swift in Sources */,
 				53ED6E82BAE4E0A5C2715425 /* WebSubmissionsWorkspaceView.swift in Sources */,
 				20B7986F3D363D8EB6A98EF0 /* WeeklyStudentEmailWorkspaceView.swift in Sources */,
 				C0C03EC5C394E3592FA171D9 /* WeightEditorSheet.swift in Sources */,
@@ -3916,11 +3936,14 @@
 				E60B02BF707D04C4315D1A43 /* WebSubmissionImportService.swift in Sources */,
 				63782CDFBA5AA2E6E0BA6048 /* WebSubmissionImportSheet.swift in Sources */,
 				81B205363043B3805D0D255E /* WebSubmissionInbox.swift in Sources */,
+				56CB34DD42933564AFC26F48 /* WebSubmissionLanSync.swift in Sources */,
 				4169B13E657161078B5CBCE2 /* WebSubmissionLinkEmailSheet.swift in Sources */,
 				3ABA9D7F79176B65A0300DB0 /* WebSubmissionPublishSheet.swift in Sources */,
 				A445816BB678898F7185CE60 /* WebSubmissionPublisher.swift in Sources */,
 				B5BA06AE8DFA1C1F6515972A /* WebSubmissionStore.swift in Sources */,
+				2356BCB6B4C3D68D8DE968B5 /* WebSubmissionTaskDetailPane.swift in Sources */,
 				AAA17E629A97BB63CD240D51 /* WebSubmissionTestBench.swift in Sources */,
+				867727D4AB4DF5C798ABF837 /* WebSubmissionTracking.swift in Sources */,
 				69904AE04706A359042E012C /* WebSubmissionsWorkspaceView.swift in Sources */,
 				93EB4D66B4335BF6713CEC0A /* WeeklyStudentEmailWorkspaceView.swift in Sources */,
 				BD77C5642785F0039E37C2E7 /* WeightEditorSheet.swift in Sources */,

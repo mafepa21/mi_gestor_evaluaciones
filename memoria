@@ -3,6 +3,39 @@
 Fecha de creación: 2026-05-17
 Propósito: servir como memoria viva del proyecto, recogiendo el estado ejecutivo de la app y los avances significativos que conviene recordar entre conversaciones.
 
+## Avance 2026-12-11 - Optimización Integral Multicapa (Arranque, SwiftUI, KmpBridge, KMP, SQLDelight, SyncLAN e IA Local)
+
+Resumen:
+- Qué cambio se hizo:
+  1. **Arranque e invalidación SwiftUI (`AppleAppRootView.swift`, `IOSRootView.swift`, `KmpBridge.swift`, `KmpBridge+Students.swift`, 13 vistas desacopladas)**:
+     - `AppleAppRootView` usa un propietario no observador (`KmpBridgeOwner`) y separa los overlays de backup/rescate para no suscribir la raíz a las 43 propiedades `@Published` de `KmpBridge`.
+     - `KmpBridge.bootstrap()` coalesce llamadas concurrentes (`bootstrapTask`), evitando los 4 refrescos duplicados en `IOSRootView.task`; `refreshClasses()` prioriza `workspace.selected.class.id` antes de caer en `classes.first`; los ViewModels de Planner y Rúbricas pasan a `lazy var`; se retiran 3 colectores no usados del Cuaderno (`selectionState`, `inspectorState`, `averageState`).
+     - 13 vistas sin lecturas `@Published` (incluida `OnboardingHostModifier` en la raíz iOS y las pantallas de Pruebas Físicas) dejan de observar `KmpBridge`.
+  2. **Fluidez en Cuaderno, Asistencia, GPU y memoria (`AttendanceMatrixGridView.swift`, `AttendanceWorkspaceView.swift`, `MacAttendanceView.swift`, `EvaluationDesign.swift`, `StudentProfilesWorkspaceView.swift`, `NotebookAverageExplanationView.swift`, `NotebookStudentInspector.swift`)**:
+     - `AttendanceMatrixGridView` aísla `horizontalOffset` en `MatrixHorizontalOffsetModel` y virtualiza filas/totales con `LazyHStack`, eliminando el repintado `O(S × D)` por frame de scroll horizontal; el histórico mensual (iPad y Mac) pasa a `LazyVStack`/`LazyHStack`.
+     - `EvaluationBackdrop` sustituye `.blur(radius: 40/50)` por gradientes radiales suaves sin pase offscreen; `gradeOnTenFormatCache` (2.000) y `WorkspaceScreenMemory` (64) quedan acotadas; formateadores hoisted a `static let`.
+  3. **Concurrencia KMP, algoritmos, SyncLAN e IA local (`AppleFlowSupport.kt`, `KmpFlowSupport.swift`, `RubricsViewModel.kt`, `StudentsManagerViewModel.kt`, `NotebookPerformanceCaches.kt`, `NotebookViewModel.kt`, `PlannerViewModel.kt`, `GetNotebookUseCase.kt`, `BuildNotebookSheetUseCase.kt`, `KmpBridge+SyncLAN.swift`, `AppleFoundationCourtVoiceService.swift`)**:
+     - `AppleCoroutineScopes` (`SupervisorJob() + Dispatchers.Main`) y `AppleFlowCollectorBridge` cancelan los `Flow.collect` de Kotlin al cerrarse el `AsyncStream` de Swift.
+     - Reducidas consultas/algoritmos: `RubricsViewModel` (`2 × R × C` → `O(C)`), `StudentsManagerViewModel` (`O(S × C)` → `O(C)`), `AverageCache` (`O(Rows × Columns²)` → `O(Rows × Columns)` con hash `Long`), `PlannerViewModel.sessionsByCell` (sin re-suscribir `observeSessions` ante emisiones ajenas a semana/año), `GetNotebookUseCase` y `BuildNotebookSheetUseCase` (mapas en lugar de búsquedas lineales).
+     - `KmpBridge+SyncLAN` reemplaza el busy-poll cada 100 ms de `waitForSyncToFinish` por continuaciones (`CheckedContinuation`) y evita re-programar escaneos redundantes de 3 s.
+     - `AppleFoundationCourtVoiceService` pasa a `Sendable` con `regexCache` protegido por `NSLock` y ejecuta el análisis determinista de dictados en `Task.detached(priority: .userInitiated)` fuera de `@MainActor`.
+  4. **Persistencia SQLDelight y SQLite (`54.sqm`, `AppDatabase.sq`, `Planner.sq`, `AppleDriver.kt`, `NotebookRepositorySqlDelight.kt`, `DashboardOperationalRepositoryDefault.kt`, `SessionJournalRepositorySqlDelight.kt`)**:
+     - Migración 54 solo aditiva (`CREATE INDEX IF NOT EXISTS`, esquema v54 → v55) con 14 índices para eliminar full-table scans en perfiles de alumnado, diarios de sesión, rúbricas, matrículas, incidencias, calendario y columnas.
+     - `AppleDriver.kt` aplica `JournalMode.WAL`, `busyTimeout = 5000` y `SynchronousFlag.NORMAL` en `DatabaseConfiguration`/`DatabaseConfiguration.Extended` para todo el pool SQLiter y ejecuta los PRAGMAs de caché/memoria antes de las migraciones.
+     - Main-safety (`withContext(Dispatchers.Default)`), `db.transaction` en `deleteColumn` y batching/chunking en `SessionJournalRepositorySqlDelight`.
+- Por qué importa:
+  - Reduce el trabajo de arranque, elimina cascadas de invalidación SwiftUI en cada tick de Sync LAN, acelera scroll en Asistencia y Cuaderno, elimina full-table scans en SQLite y saca del hilo principal el análisis de dictados largos de pista.
+- Dónde vive el cambio:
+  - Rama `perf/multi-layer-optimization` (worktree `../mi_gestor_evaluaciones-perf`): `kmp/data/`, `kmp/shared/`, `kmp/iosApp/App/`, `kmp/iosApp/AppleShared/`, `kmp/iosApp/MacApp/`, `docs/CHANGELOG.md`.
+- Validación realizada:
+  - `./gradlew :shared:desktopTest :data:desktopTest --console=plain`: BUILD SUCCESSFUL (245 tests `:shared` + 282 tests `:data`, incluyendo `UpgradePathRegressionTest` sobre esquema 55).
+  - `./scripts/verify_apple_builds.sh`: `MiGestorKMPMac` y `MiGestorKMPiOS` ✓ COMPILADO CORRECTAMENTE.
+  - `xcodebuild -scheme MiGestorPlannerTests -destination 'platform=macOS' -only-testing:MiGestorPlannerTests/CourtVoiceCaptureTests -only-testing:MiGestorPlannerTests/CourtVoiceRealDictationTests test`: TEST SUCCEEDED (34/34, 0 fallos).
+
+Notas para futuras conversaciones:
+- Al añadir índices en `.sqm`, recordar actualizar `createLegacyPerformanceIndexTables()` en `SqlDriverTestHelpers.kt` y las aserciones de `AppDatabase.Schema.version` en `WorkGroupHistoryRepositorySqlDelightTest` y `EvaluationSessionRepositorySqlDelightTest` para mantener verde `UpgradePathRegressionTest`.
+- Quedan como posible segunda ola opcional: migrar las ~17 vistas restantes que sí leen 1+ propiedades `@Published` de `KmpBridge` hacia `KmpBridgeWatch` y agrupar las escrituras de `applyPulledChanges` en Sync LAN dentro de una transacción por lotes.
+
 ## Avance 2026-11-05 - Autocompletado Masivo de Rúbricas desde Autoevaluación con Triangulación de Preguntas Cortas (Apple Intelligence + Reglas Locales)
 
 Resumen:

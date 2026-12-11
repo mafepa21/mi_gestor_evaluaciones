@@ -138,6 +138,17 @@ struct WebSubmissionInboxClient {
         let submissionId: String
     }
 
+    struct OpenRecord: Hashable {
+        let firstOpenedAtEpochMs: Int64
+        let lastOpenedAtEpochMs: Int64
+        let count: Int
+    }
+
+    struct CollectResult {
+        let entries: [Collected]
+        let opensByAlias: [String: OpenRecord]
+    }
+
     func register(
         formInstanceId: String,
         accountKey: String,
@@ -160,19 +171,48 @@ struct WebSubmissionInboxClient {
     }
 
     func collect(formInstanceId: String, readToken: String) async throws -> [Collected] {
+        try await collectWithOpens(formInstanceId: formInstanceId, readToken: readToken).entries
+    }
+
+    func collectWithOpens(formInstanceId: String, readToken: String) async throws -> CollectResult {
         let data = try await post(
             action: "recoger",
             headers: ["X-Buzon-Token": readToken],
             body: ["formInstanceId": formInstanceId]
         )
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let entries = json["entregas"] as? [[String: Any]] else { return [] }
-        return entries.compactMap { entry in
+        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return CollectResult(entries: [], opensByAlias: [:])
+        }
+        let entries: [Collected] = (json["entregas"] as? [[String: Any]] ?? []).compactMap { entry in
             guard let alias = entry["participantAlias"] as? String,
                   let submissionId = entry["submissionId"] as? String,
                   let raw = try? JSONSerialization.data(withJSONObject: entry) else { return nil }
             return Collected(data: raw, alias: alias, submissionId: submissionId)
         }
+        var opensByAlias: [String: OpenRecord] = [:]
+        if let rawOpens = json["aperturas"] as? [String: [String: Any]] {
+            for (alias, info) in rawOpens {
+                let firstSec = Self.epochMs(from: info["firstOpenedAt"])
+                let lastSec = Self.epochMs(from: info["lastOpenedAt"])
+                let count = (info["count"] as? NSNumber)?.intValue ?? 1
+                if firstSec > 0 || lastSec > 0 {
+                    opensByAlias[alias] = OpenRecord(
+                        firstOpenedAtEpochMs: firstSec > 0 ? firstSec : lastSec,
+                        lastOpenedAtEpochMs: lastSec > 0 ? lastSec : firstSec,
+                        count: max(1, count)
+                    )
+                }
+            }
+        }
+        return CollectResult(entries: entries, opensByAlias: opensByAlias)
+    }
+
+    private static func epochMs(from value: Any?) -> Int64 {
+        guard let num = value as? NSNumber else { return 0 }
+        let raw = num.int64Value
+        guard raw > 0 else { return 0 }
+        // El servidor envía segundos Unix; la app usa milisegundos.
+        return raw < 100_000_000_000 ? raw * 1000 : raw
     }
 
     /// Borra del servidor lo ya importado. Si el alumno reenvió entretanto, el buzón lo conserva.

@@ -1051,10 +1051,12 @@ struct IOSWorkspaceContent: View {
     let activeModule: AppWorkspaceModule
     @ObservedObject var layoutState: WorkspaceLayoutState
     @ObservedObject var selectionStore: IOSSelectionStore
-    @ObservedObject var notebookStore: NotebookBridgeStore
-    @ObservedObject var dashboardStore: DashboardBridgeStore
-    @ObservedObject var studentsBridgeStore: StudentsBridgeStore
-    @ObservedObject var attendanceStore: AttendanceBridgeStore
+    /// Sin observar: solo se pasan a los módulos hijos, que observan su propio store.
+    /// Observarlos aquí invalidaba `IOSWorkspaceContent` en cada cambio de guardado o sync.
+    let notebookStore: NotebookBridgeStore
+    let dashboardStore: DashboardBridgeStore
+    let studentsBridgeStore: StudentsBridgeStore
+    let attendanceStore: AttendanceBridgeStore
     /// Sin observar: solo se pasa al Planner, que lo observa él.
     let plannerViewModel: PlannerWorkspaceViewModel
     var plannerContext: PlannerNavigationContext
@@ -1223,7 +1225,9 @@ struct IOSWorkspaceContent: View {
             )
             .kmpBridgeEnvironment(bridge)
         case .webSubmissions:
-            WebSubmissionsIPadInfoView()
+            WebSubmissionsWorkspaceView()
+                .padding(24)
+                .kmpBridgeEnvironment(bridge)
         case .library:
             LibraryWorkspaceView(
                 selectedClassId: $selectionStore.selectedClassId,

@@ -15,7 +15,8 @@ struct PhysicalTestsHomeView: View {
     @Binding var selectedClassId: Int64?
     let onOpenNotebook: (Int64) -> Void
 
-    @EnvironmentObject private var bridge: KmpBridge
+    @Environment(\.kmpBridgeReference) private var bridgeReference
+    private var bridge: KmpBridge { bridgeReference! }
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     @State private var section: Section = .tests

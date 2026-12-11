@@ -5067,7 +5067,9 @@ extension KmpBridge {
         let now = Date()
         // Recorre varias tablas: no más de una vez cada 3 s salvo al irse o al despertar.
         guard force || now.timeIntervalSince(ModuleRecordsOutbound.lastScanAt) >= 3 else {
-            triggerAutoSyncSoon(delayNanoseconds: 3_000_000_000)
+            if autoSyncDebounceTask == nil {
+                triggerAutoSyncSoon(delayNanoseconds: 3_000_000_000)
+            }
             return
         }
         ModuleRecordsOutbound.lastScanAt = now
@@ -5144,13 +5146,36 @@ extension KmpBridge {
     }
     #endif
 
-    /// Espera a que termine la sync en curso (si la hay). `syncNow` vuelve al
-    /// instante cuando ya hay una en vuelo, y quien necesita saber el resultado
-    /// (volver a primer plano, el último envío al irse) tiene que esperarla.
+    /// Espera a que termine la sync en curso (si la hay) sin polling activo.
+    /// `syncNow` vuelve al instante cuando ya hay una en vuelo, y quien necesita
+    /// esperar el resultado (volver a primer plano, último envío al irse) se
+    /// despierta directamente al finalizar o al vencer el timeout.
     private func waitForSyncToFinish(timeoutSeconds: TimeInterval) async {
-        let deadline = Date().addingTimeInterval(timeoutSeconds)
-        while isSyncInFlight, Date() < deadline {
-            try? await Task.sleep(nanoseconds: 100_000_000)
+        guard isSyncInFlight else { return }
+        let waiterId = UUID()
+        let timeoutNs = UInt64(max(0.05, timeoutSeconds) * 1_000_000_000)
+        let timeoutTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: timeoutNs)
+            guard let self, let continuation = self.syncCompletionWaiters.removeValue(forKey: waiterId) else { return }
+            continuation.resume()
+        }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            if !self.isSyncInFlight {
+                timeoutTask.cancel()
+                continuation.resume()
+            } else {
+                self.syncCompletionWaiters[waiterId] = continuation
+            }
+        }
+        timeoutTask.cancel()
+    }
+
+    private func resumeSyncCompletionWaiters() {
+        guard !syncCompletionWaiters.isEmpty else { return }
+        let waiters = syncCompletionWaiters.values
+        syncCompletionWaiters.removeAll(keepingCapacity: true)
+        for continuation in waiters {
+            continuation.resume()
         }
     }
 
@@ -5247,7 +5272,10 @@ extension KmpBridge {
         }
 
         isSyncInFlight = true
-        defer { isSyncInFlight = false }
+        defer {
+            isSyncInFlight = false
+            resumeSyncCompletionWaiters()
+        }
 
         var shouldRunAnotherPass = false
         repeat {

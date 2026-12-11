@@ -193,13 +193,17 @@ struct NotebookAverageExplanationView: View {
         }
     }
 
-    private func formattedDecimal(_ value: Double) -> String {
+    private static let decimalFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.locale = .current
         formatter.numberStyle = .decimal
         formatter.minimumFractionDigits = 1
         formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSNumber(value: value)) ?? String(format: "%.1f", value)
+        return formatter
+    }()
+
+    private func formattedDecimal(_ value: Double) -> String {
+        Self.decimalFormatter.string(from: NSNumber(value: value)) ?? String(format: "%.1f", value)
     }
 }
 
@@ -283,13 +287,17 @@ struct NotebookAverageCompactSummaryView: View {
         .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    private func formattedDecimal(_ value: Double) -> String {
+    private static let decimalFormatter: NumberFormatter = {
         let formatter = NumberFormatter()
         formatter.locale = .current
         formatter.numberStyle = .decimal
         formatter.minimumFractionDigits = 1
         formatter.maximumFractionDigits = 2
-        return formatter.string(from: NSNumber(value: value)) ?? String(format: "%.1f", value)
+        return formatter
+    }()
+
+    private func formattedDecimal(_ value: Double) -> String {
+        Self.decimalFormatter.string(from: NSNumber(value: value)) ?? String(format: "%.1f", value)
     }
 }
 

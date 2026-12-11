@@ -79,7 +79,7 @@ private enum TeacherScheduleWizardExtra: String, Identifiable {
 /// Colores y No lectivos son refinamientos opcionales: viven detrás de
 /// tarjetas en el paso "Terminado", nunca forzados en el camino principal.
 struct TeacherScheduleWizard: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
     @Binding var selectedClassId: Int64?
     /// `nil` cuando el asistente vive embebido en Ajustes; presente cuando
     /// se presenta como sheet rápido desde Planner o desde el onboarding

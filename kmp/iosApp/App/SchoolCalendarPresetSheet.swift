@@ -4,7 +4,7 @@ import MiGestorKit
 /// Hoja interactiva para previsualizar y aplicar el preset de calendario oficial
 /// del claustro 2026-2027 al horario docente.
 struct SchoolCalendarPresetSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
     let scheduleId: Int64
     let groups: [SchoolClass]
     let onApplied: (SchoolCalendarPreset2026_2027.ApplyResult) -> Void

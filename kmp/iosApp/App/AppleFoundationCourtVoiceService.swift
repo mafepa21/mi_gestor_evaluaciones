@@ -442,8 +442,26 @@ struct CourtVoiceCaptureDraft: Codable, Hashable, Sendable {
 
 // MARK: - Servicio de IA Local + Resolutor Determinista con Confianza
 
-@MainActor
-final class AppleFoundationCourtVoiceService {
+final class AppleFoundationCourtVoiceService: Sendable {
+
+    private final class RegexCacheBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var cache: [String: NSRegularExpression] = [:]
+
+        func regex(for pattern: String) -> NSRegularExpression? {
+            lock.lock()
+            defer { lock.unlock() }
+            if let cached = cache[pattern] {
+                return cached
+            }
+            guard let compiled = try? NSRegularExpression(pattern: pattern) else { return nil }
+            if cache.count > 2_000 { cache.removeAll(keepingCapacity: true) }
+            cache[pattern] = compiled
+            return compiled
+        }
+    }
+
+    private static let regexCacheBox = RegexCacheBox()
 
     func prewarm() {
         guard AppleFoundationModelSupport.resolveAvailability(isEnabled: true) == .available else { return }
@@ -468,8 +486,14 @@ final class AppleFoundationCourtVoiceService {
             )
         }
 
-        // Calculamos el resultado determinista como red de seguridad y referencia.
-        let deterministic = parseWithRulesFallback(from: input, reason: "Estructurado con motor de reglas locales en el dispositivo.")
+        // Calculamos el resultado determinista fuera del hilo principal para no
+        // congelar la interfaz en dictados largos de pista.
+        let deterministic = await Task.detached(priority: .userInitiated) { [self] in
+            self.parseWithRulesFallback(
+                from: input,
+                reason: "Estructurado con motor de reglas locales en el dispositivo."
+            )
+        }.value
 
         guard AppleFoundationModelSupport.resolveAvailability(isEnabled: true) == .available else {
             return deterministic
@@ -1746,18 +1770,8 @@ final class AppleFoundationCourtVoiceService {
 
     /// Las mismas expresiones se buscan cientos de veces en un dictado largo; compilarlas una sola vez
     /// baja el análisis de 9 minutos de audio de varios segundos a menos de uno.
-    private static var regexCache: [String: NSRegularExpression] = [:]
-
     static func cachedRegexRange(_ pattern: String, in text: String) -> Range<String.Index>? {
-        let regex: NSRegularExpression
-        if let cached = regexCache[pattern] {
-            regex = cached
-        } else {
-            guard let compiled = try? NSRegularExpression(pattern: pattern) else { return nil }
-            if regexCache.count > 2_000 { regexCache.removeAll(keepingCapacity: true) }
-            regexCache[pattern] = compiled
-            regex = compiled
-        }
+        guard let regex = regexCacheBox.regex(for: pattern) else { return nil }
         guard let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
         return Range(match.range, in: text)
     }

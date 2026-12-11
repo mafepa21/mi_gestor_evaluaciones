@@ -4,7 +4,7 @@ import MiGestorKit
 /// Hoja del historial de agrupamientos de una clase: permite consultar agrupamientos anteriores
 /// (asociados a una SA o por fecha), añadir/editar comentarios de grupo o alumno y restaurar un reparto.
 struct NotebookGroupHistorySheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
     let classId: Int64
     let tabId: String
     let currentGroups: [NotebookWorkGroup]
@@ -239,7 +239,7 @@ struct NotebookGroupHistorySheet: View {
 
 /// Detalle de un snapshot del historial con edición de comentarios de grupo y alumno.
 private struct WorkGroupHistorySnapshotDetailView: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
     let snapshot: WorkGroupHistorySnapshot
     let studentsById: [Int64: Student]
     let situationTitle: String?

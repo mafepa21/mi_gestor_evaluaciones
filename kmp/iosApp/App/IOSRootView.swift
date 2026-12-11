@@ -137,10 +137,12 @@ struct IOSRootView: View {
             // Restore UI layout state immediately to show the sidebar/left menu right away
             restorePersistedUIState()
             
-            await bridge.ensureClassesLoaded()
-            try? await bridge.refreshStudentsDirectory()
-            try? await bridge.refreshRubrics()
-            try? await bridge.refreshRubricClassLinks()
+            // Coalesce with AppleAppRootView's bootstrap instead of firing 4 duplicate
+            // startup refreshes (classes, students, rubrics, rubric links).
+            await bridge.bootstrap()
+            if shellStore.classes.isEmpty {
+                await bridge.ensureClassesLoaded()
+            }
             
             // Restore class and student selection after KMP data is loaded
             await restorePersistedDataState()

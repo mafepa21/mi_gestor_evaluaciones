@@ -575,14 +575,19 @@ struct NotebookModuleView: View {
                 }
                     // Tarjeta elevada: el grid flota como superficie redondeada
                     // sobre el lienzo neutro del módulo (margen a los lados y
-                    // abajo), en vez de ir a sangre completa. Es lo que da el aire
-                    // premium; el clip + borde + sombra separan datos de lienzo.
+                    // abajo), en vez de ir a sangre completa. La sombra vive en
+                    // una forma opaca de fondo para evitar un pase offscreen con
+                    // máscara alfa sobre el contenido vivo del grid.
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(appSecondarySystemBackgroundColor())
+                            .shadow(color: NotebookGridStyle.gridSurfaceShadow, radius: 14, x: 0, y: 6)
+                    )
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .stroke(NotebookGridStyle.gridLine, lineWidth: 1)
                     )
-                    .shadow(color: NotebookGridStyle.gridSurfaceShadow, radius: 14, x: 0, y: 6)
                     .padding(.horizontal, 16)
                     .padding(.top, 2)
                     .padding(.bottom, isQuickKeypadPresented ? 8 : 16)
@@ -1789,14 +1794,6 @@ struct NotebookModuleView: View {
                 }
                 .appOnChange(of: toolbarStateKey(data: data)) { _ in
                     scheduleToolbarStateSync(data: data)
-                }
-                // El guardado ya no recalcula esta vista (`NotebookStoreRenderWatch`):
-                // este observador mínimo mantiene la resincronización de la barra que
-                // antes disparaba el estado de guardado dentro de `toolbarStateKey`.
-                .background {
-                    NotebookSaveStateChangeObserver(store: notebookStore) {
-                        scheduleToolbarStateSyncIfLoaded()
-                    }
                 }
                 .appOnChange(of: notebookStore.rubricEvaluationState.isSaveSuccessful) { saved in
                     guard saved, notebookStore.isNotebookRubricAutoAdvanceActive else { return }

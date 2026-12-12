@@ -86,6 +86,25 @@ final class WorkspaceLayoutState: ObservableObject {
     var attendanceClearSelectionAction: (() -> Void)?
     var attendanceSessionAction: ((Int64) -> Void)?
 
+    private func setIfChanged<T: Equatable>(
+        _ keyPath: ReferenceWritableKeyPath<WorkspaceLayoutState, T>,
+        to value: T
+    ) {
+        if self[keyPath: keyPath] != value {
+            self[keyPath: keyPath] = value
+        }
+    }
+
+    private static func attendanceSessionsEqual(
+        _ lhs: [KmpBridge.AttendanceSessionSnapshot],
+        _ rhs: [KmpBridge.AttendanceSessionSnapshot]
+    ) -> Bool {
+        guard lhs.count == rhs.count else { return false }
+        return zip(lhs, rhs).allSatisfy { a, b in
+            a.id == b.id && a.session == b.session && a.journalSummary == b.journalSummary
+        }
+    }
+
     func publishDeferred(_ mutation: @escaping @MainActor () -> Void) {
         Task { @MainActor in
             await Task.yield()
@@ -95,7 +114,7 @@ final class WorkspaceLayoutState: ObservableObject {
 
     func toggleFocusMode() {
         isFocusModeEnabled.toggle()
-        isSidebarVisible = !isFocusModeEnabled
+        setIfChanged(\.isSidebarVisible, to: !isFocusModeEnabled)
     }
 
     func configureNotebookToolbar(
@@ -126,24 +145,19 @@ final class WorkspaceLayoutState: ObservableObject {
         onImportComments: (() -> Void)? = nil
     ) {
         publishDeferred {
-            self.notebookInspectorAvailable = inspectorAvailable
-            self.isNotebookInspectorPresented = isInspectorPresented
-            self.notebookAddColumnAvailable = addColumnAvailable
-            if self.notebookSearchText != searchText {
-                self.notebookSearchText = searchText
-            }
-            self.notebookSurfaceMode = surfaceMode
-            self.notebookSelectedGroupId = selectedGroupId
-            self.notebookAvailableGroups = availableGroups
-            self.notebookOrganizationMenuAvailable = organizationMenuAvailable
-            self.notebookCanUndo = canUndo
-            self.notebookIsAttendanceQuickMode = isAttendanceQuickMode
-            self.notebookCanMarkAllPresent = canMarkAllPresent
+            self.setIfChanged(\.notebookInspectorAvailable, to: inspectorAvailable)
+            self.setIfChanged(\.isNotebookInspectorPresented, to: isInspectorPresented)
+            self.setIfChanged(\.notebookAddColumnAvailable, to: addColumnAvailable)
+            self.setIfChanged(\.notebookSearchText, to: searchText)
+            self.setIfChanged(\.notebookSurfaceMode, to: surfaceMode)
+            self.setIfChanged(\.notebookSelectedGroupId, to: selectedGroupId)
+            self.setIfChanged(\.notebookAvailableGroups, to: availableGroups)
+            self.setIfChanged(\.notebookOrganizationMenuAvailable, to: organizationMenuAvailable)
+            self.setIfChanged(\.notebookCanUndo, to: canUndo)
+            self.setIfChanged(\.notebookIsAttendanceQuickMode, to: isAttendanceQuickMode)
+            self.setIfChanged(\.notebookCanMarkAllPresent, to: canMarkAllPresent)
             self.notebookExportTextProvider = exportTextProvider
-            let exportAvailable = exportTextProvider != nil
-            if self.notebookExportAvailable != exportAvailable {
-                self.notebookExportAvailable = exportAvailable
-            }
+            self.setIfChanged(\.notebookExportAvailable, to: exportTextProvider != nil)
             self.notebookInspectorAction = onToggleInspector
             self.notebookAddColumnAction = onAddColumn
             self.notebookSearchAction = onSearchChange
@@ -175,44 +189,41 @@ final class WorkspaceLayoutState: ObservableObject {
         exportTextProvider: (@MainActor () -> String)? = nil
     ) {
         publishDeferred {
-            self.notebookInspectorAvailable = inspectorAvailable
-            self.isNotebookInspectorPresented = isInspectorPresented
-            self.notebookAddColumnAvailable = addColumnAvailable
-            self.notebookSearchText = searchText
-            self.notebookSurfaceMode = surfaceMode
-            self.notebookSelectedGroupId = selectedGroupId
-            self.notebookAvailableGroups = availableGroups
-            self.notebookOrganizationMenuAvailable = organizationMenuAvailable
-            self.notebookCanUndo = canUndo
-            self.notebookIsAttendanceQuickMode = isAttendanceQuickMode
-            self.notebookCanMarkAllPresent = canMarkAllPresent
+            self.setIfChanged(\.notebookInspectorAvailable, to: inspectorAvailable)
+            self.setIfChanged(\.isNotebookInspectorPresented, to: isInspectorPresented)
+            self.setIfChanged(\.notebookAddColumnAvailable, to: addColumnAvailable)
+            self.setIfChanged(\.notebookSearchText, to: searchText)
+            self.setIfChanged(\.notebookSurfaceMode, to: surfaceMode)
+            self.setIfChanged(\.notebookSelectedGroupId, to: selectedGroupId)
+            self.setIfChanged(\.notebookAvailableGroups, to: availableGroups)
+            self.setIfChanged(\.notebookOrganizationMenuAvailable, to: organizationMenuAvailable)
+            self.setIfChanged(\.notebookCanUndo, to: canUndo)
+            self.setIfChanged(\.notebookIsAttendanceQuickMode, to: isAttendanceQuickMode)
+            self.setIfChanged(\.notebookCanMarkAllPresent, to: canMarkAllPresent)
             self.notebookExportTextProvider = exportTextProvider
-            let exportAvailable = exportTextProvider != nil
-            if self.notebookExportAvailable != exportAvailable {
-                self.notebookExportAvailable = exportAvailable
-            }
+            self.setIfChanged(\.notebookExportAvailable, to: exportTextProvider != nil)
         }
     }
 
     func clearNotebookToolbar() {
         publishDeferred {
-            self.notebookInspectorAvailable = false
-            self.isNotebookInspectorPresented = false
-            self.notebookAddColumnAvailable = false
-            self.notebookOrganizationMenuAvailable = false
-            self.notebookHiddenColumnsRequestID = nil
-            self.notebookClosingReviewRequestID = nil
-            self.notebookOrganizeTabsRequestID = nil
-            self.notebookGradeReportRequestID = nil
-            self.notebookSearchText = ""
-            self.notebookSurfaceMode = "grid"
-            self.notebookSelectedGroupId = nil
-            self.notebookAvailableGroups = []
-            self.notebookCanUndo = false
-            self.notebookIsAttendanceQuickMode = false
-            self.notebookCanMarkAllPresent = false
+            self.setIfChanged(\.notebookInspectorAvailable, to: false)
+            self.setIfChanged(\.isNotebookInspectorPresented, to: false)
+            self.setIfChanged(\.notebookAddColumnAvailable, to: false)
+            self.setIfChanged(\.notebookOrganizationMenuAvailable, to: false)
+            self.setIfChanged(\.notebookHiddenColumnsRequestID, to: nil)
+            self.setIfChanged(\.notebookClosingReviewRequestID, to: nil)
+            self.setIfChanged(\.notebookOrganizeTabsRequestID, to: nil)
+            self.setIfChanged(\.notebookGradeReportRequestID, to: nil)
+            self.setIfChanged(\.notebookSearchText, to: "")
+            self.setIfChanged(\.notebookSurfaceMode, to: "grid")
+            self.setIfChanged(\.notebookSelectedGroupId, to: nil)
+            self.setIfChanged(\.notebookAvailableGroups, to: [])
+            self.setIfChanged(\.notebookCanUndo, to: false)
+            self.setIfChanged(\.notebookIsAttendanceQuickMode, to: false)
+            self.setIfChanged(\.notebookCanMarkAllPresent, to: false)
             self.notebookExportTextProvider = nil
-            self.notebookExportAvailable = false
+            self.setIfChanged(\.notebookExportAvailable, to: false)
             self.notebookInspectorAction = nil
             self.notebookAddColumnAction = nil
             self.notebookSearchAction = nil
@@ -266,17 +277,17 @@ final class WorkspaceLayoutState: ObservableObject {
     }
 
     func setNotebookSearchText(_ value: String) {
-        notebookSearchText = value
+        setIfChanged(\.notebookSearchText, to: value)
         notebookSearchAction?(value)
     }
 
     func setNotebookSurfaceMode(_ value: String) {
-        notebookSurfaceMode = value
+        setIfChanged(\.notebookSurfaceMode, to: value)
         notebookSurfaceModeAction?(value)
     }
 
     func setNotebookGroupFilter(_ value: Int64?) {
-        notebookSelectedGroupId = value
+        setIfChanged(\.notebookSelectedGroupId, to: value)
         notebookGroupFilterAction?(value)
     }
 
@@ -313,11 +324,11 @@ final class WorkspaceLayoutState: ObservableObject {
         onQuickEvaluation: @escaping () -> Void
     ) {
         publishDeferred {
-            self.dashboardInspectorAvailable = inspectorAvailable
-            self.isDashboardInspectorPresented = isInspectorPresented
-            self.dashboardActionsAvailable = actionsAvailable
-            self.dashboardSnapshot = snapshot
-            self.dashboardSyncPill = syncPill
+            self.setIfChanged(\.dashboardInspectorAvailable, to: inspectorAvailable)
+            self.setIfChanged(\.isDashboardInspectorPresented, to: isInspectorPresented)
+            self.setIfChanged(\.dashboardActionsAvailable, to: actionsAvailable)
+            self.setIfChanged(\.dashboardSnapshot, to: snapshot)
+            self.setIfChanged(\.dashboardSyncPill, to: syncPill)
             self.dashboardInspectorAction = onToggleInspector
             self.dashboardRefreshAction = onRefresh
             self.dashboardPassListAction = onPassList
@@ -328,11 +339,11 @@ final class WorkspaceLayoutState: ObservableObject {
 
     func clearDashboardToolbar() {
         publishDeferred {
-            self.dashboardInspectorAvailable = false
-            self.isDashboardInspectorPresented = false
-            self.dashboardActionsAvailable = false
-            self.dashboardSnapshot = nil
-            self.dashboardSyncPill = nil
+            self.setIfChanged(\.dashboardInspectorAvailable, to: false)
+            self.setIfChanged(\.isDashboardInspectorPresented, to: false)
+            self.setIfChanged(\.dashboardActionsAvailable, to: false)
+            self.setIfChanged(\.dashboardSnapshot, to: nil)
+            self.setIfChanged(\.dashboardSyncPill, to: nil)
             self.dashboardInspectorAction = nil
             self.dashboardRefreshAction = nil
             self.dashboardPassListAction = nil
@@ -351,23 +362,23 @@ final class WorkspaceLayoutState: ObservableObject {
         onToggleInspector: @escaping () -> Void
     ) {
         publishDeferred {
-            self.diaryInspectorAvailable = inspectorAvailable
-            self.isDiaryInspectorPresented = isInspectorPresented
+            self.setIfChanged(\.diaryInspectorAvailable, to: inspectorAvailable)
+            self.setIfChanged(\.isDiaryInspectorPresented, to: isInspectorPresented)
             self.diaryInspectorAction = onToggleInspector
         }
     }
 
     func updateDiaryToolbar(inspectorAvailable: Bool, isInspectorPresented: Bool) {
         publishDeferred {
-            self.diaryInspectorAvailable = inspectorAvailable
-            self.isDiaryInspectorPresented = isInspectorPresented
+            self.setIfChanged(\.diaryInspectorAvailable, to: inspectorAvailable)
+            self.setIfChanged(\.isDiaryInspectorPresented, to: isInspectorPresented)
         }
     }
 
     func clearDiaryToolbar() {
         publishDeferred {
-            self.diaryInspectorAvailable = false
-            self.isDiaryInspectorPresented = false
+            self.setIfChanged(\.diaryInspectorAvailable, to: false)
+            self.setIfChanged(\.isDiaryInspectorPresented, to: false)
             self.diaryInspectorAction = nil
         }
     }
@@ -381,14 +392,14 @@ final class WorkspaceLayoutState: ObservableObject {
         onAddSession: @escaping () -> Void
     ) {
         publishDeferred {
-            self.plannerAddSessionAvailable = addSessionAvailable
+            self.setIfChanged(\.plannerAddSessionAvailable, to: addSessionAvailable)
             self.plannerAddSessionAction = onAddSession
         }
     }
 
     func clearPlannerToolbar() {
         publishDeferred {
-            self.plannerAddSessionAvailable = false
+            self.setIfChanged(\.plannerAddSessionAvailable, to: false)
             self.plannerAddSessionAction = nil
         }
     }
@@ -431,14 +442,16 @@ final class WorkspaceLayoutState: ObservableObject {
         onSessionChange: ((Int64) -> Void)? = nil
     ) {
         publishDeferred {
-            self.attendanceToolbarAvailable = true
-            self.attendanceSearchText = searchText
-            self.attendanceSelectedDate = selectedDate
-            self.attendanceBoardMode = boardMode
-            self.attendanceSelectedStatusFilter = selectedStatusFilter
-            self.attendanceHasSelection = hasSelection
-            self.attendanceSessions = sessions
-            self.attendanceSelectedSessionId = selectedSessionId
+            self.setIfChanged(\.attendanceToolbarAvailable, to: true)
+            self.setIfChanged(\.attendanceSearchText, to: searchText)
+            self.setIfChanged(\.attendanceSelectedDate, to: selectedDate)
+            self.setIfChanged(\.attendanceBoardMode, to: boardMode)
+            self.setIfChanged(\.attendanceSelectedStatusFilter, to: selectedStatusFilter)
+            self.setIfChanged(\.attendanceHasSelection, to: hasSelection)
+            if !Self.attendanceSessionsEqual(self.attendanceSessions, sessions) {
+                self.attendanceSessions = sessions
+            }
+            self.setIfChanged(\.attendanceSelectedSessionId, to: selectedSessionId)
             self.attendanceSearchAction = onSearchTextChange
             self.attendanceDateAction = onDateChange
             self.attendanceBoardModeAction = onBoardModeChange
@@ -460,27 +473,34 @@ final class WorkspaceLayoutState: ObservableObject {
         selectedSessionId: Int64? = nil
     ) {
         publishDeferred {
-            self.attendanceToolbarAvailable = true
-            self.attendanceSearchText = searchText
-            self.attendanceSelectedDate = selectedDate
-            self.attendanceBoardMode = boardMode
-            self.attendanceSelectedStatusFilter = selectedStatusFilter
-            self.attendanceHasSelection = hasSelection
-            self.attendanceSessions = sessions
-            self.attendanceSelectedSessionId = selectedSessionId
+            self.setIfChanged(\.attendanceToolbarAvailable, to: true)
+            self.setIfChanged(\.attendanceSearchText, to: searchText)
+            self.setIfChanged(\.attendanceSelectedDate, to: selectedDate)
+            self.setIfChanged(\.attendanceBoardMode, to: boardMode)
+            self.setIfChanged(\.attendanceSelectedStatusFilter, to: selectedStatusFilter)
+            self.setIfChanged(\.attendanceHasSelection, to: hasSelection)
+            if !Self.attendanceSessionsEqual(self.attendanceSessions, sessions) {
+                self.attendanceSessions = sessions
+            }
+            self.setIfChanged(\.attendanceSelectedSessionId, to: selectedSessionId)
         }
     }
 
     func clearAttendanceToolbar() {
         publishDeferred {
-            self.attendanceToolbarAvailable = false
-            self.attendanceSearchText = ""
-            self.attendanceSelectedDate = Date()
-            self.attendanceBoardMode = "Día"
-            self.attendanceSelectedStatusFilter = "TODOS"
-            self.attendanceHasSelection = false
-            self.attendanceSessions = []
-            self.attendanceSelectedSessionId = nil
+            let wasAvailable = self.attendanceToolbarAvailable
+            self.setIfChanged(\.attendanceToolbarAvailable, to: false)
+            self.setIfChanged(\.attendanceSearchText, to: "")
+            if wasAvailable {
+                self.attendanceSelectedDate = Date()
+            }
+            self.setIfChanged(\.attendanceBoardMode, to: "Día")
+            self.setIfChanged(\.attendanceSelectedStatusFilter, to: "TODOS")
+            self.setIfChanged(\.attendanceHasSelection, to: false)
+            if !self.attendanceSessions.isEmpty {
+                self.attendanceSessions = []
+            }
+            self.setIfChanged(\.attendanceSelectedSessionId, to: nil)
             self.attendanceSearchAction = nil
             self.attendanceDateAction = nil
             self.attendanceBoardModeAction = nil
@@ -493,27 +513,27 @@ final class WorkspaceLayoutState: ObservableObject {
     }
 
     func setAttendanceSearchText(_ value: String) {
-        attendanceSearchText = value
+        setIfChanged(\.attendanceSearchText, to: value)
         attendanceSearchAction?(value)
     }
 
     func setAttendanceDate(_ value: Date) {
-        attendanceSelectedDate = value
+        setIfChanged(\.attendanceSelectedDate, to: value)
         attendanceDateAction?(value)
     }
 
     func setAttendanceBoardMode(_ value: String) {
-        attendanceBoardMode = value
+        setIfChanged(\.attendanceBoardMode, to: value)
         attendanceBoardModeAction?(value)
     }
 
     func setAttendanceStatusFilter(_ value: String) {
-        attendanceSelectedStatusFilter = value
+        setIfChanged(\.attendanceSelectedStatusFilter, to: value)
         attendanceStatusFilterAction?(value)
     }
 
     func setAttendanceSessionId(_ value: Int64) {
-        attendanceSelectedSessionId = value
+        setIfChanged(\.attendanceSelectedSessionId, to: value)
         attendanceSessionAction?(value)
     }
 

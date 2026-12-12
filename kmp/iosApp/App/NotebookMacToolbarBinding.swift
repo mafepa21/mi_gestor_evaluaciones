@@ -53,6 +53,15 @@ final class NotebookMacToolbarActions: ObservableObject {
     private(set) var exportSMAction: (() -> Void)?
     private(set) var importCommentsAction: (() -> Void)?
 
+    private func setIfChanged<T: Equatable>(
+        _ keyPath: ReferenceWritableKeyPath<NotebookMacToolbarActions, T>,
+        to value: T
+    ) {
+        if self[keyPath: keyPath] != value {
+            self[keyPath: keyPath] = value
+        }
+    }
+
     private func publishDeferred(_ mutation: @escaping @MainActor () -> Void) {
         Task { @MainActor in
             await Task.yield()
@@ -86,20 +95,17 @@ final class NotebookMacToolbarActions: ObservableObject {
         onImportComments: (() -> Void)? = nil
     ) {
         publishDeferred {
-            self.canMarkAllPresent = canMarkAllPresent
-            self.canUndo = canUndo
-            self.canToggleInspector = canToggleInspector
-            self.isAttendanceQuickMode = isAttendanceQuickMode
-            self.isInspectorPresented = isInspectorPresented
-            self.isQuickKeypadPresented = isQuickKeypadPresented
-            self.addColumnAvailable = addColumnAvailable
-            self.organizationMenuAvailable = organizationMenuAvailable
-            self.groupManagementAvailable = groupManagementAvailable
+            self.setIfChanged(\.canMarkAllPresent, to: canMarkAllPresent)
+            self.setIfChanged(\.canUndo, to: canUndo)
+            self.setIfChanged(\.canToggleInspector, to: canToggleInspector)
+            self.setIfChanged(\.isAttendanceQuickMode, to: isAttendanceQuickMode)
+            self.setIfChanged(\.isInspectorPresented, to: isInspectorPresented)
+            self.setIfChanged(\.isQuickKeypadPresented, to: isQuickKeypadPresented)
+            self.setIfChanged(\.addColumnAvailable, to: addColumnAvailable)
+            self.setIfChanged(\.organizationMenuAvailable, to: organizationMenuAvailable)
+            self.setIfChanged(\.groupManagementAvailable, to: groupManagementAvailable)
             self.exportTextProvider = exportTextProvider
-            let exportAvailable = exportTextProvider != nil
-            if self.isExportAvailable != exportAvailable {
-                self.isExportAvailable = exportAvailable
-            }
+            self.setIfChanged(\.isExportAvailable, to: exportTextProvider != nil)
             self.markAllPresentAction = onMarkAllPresent
             self.attendanceQuickModeAction = onToggleAttendanceQuickMode
             self.toggleQuickKeypadAction = onToggleQuickKeypad
@@ -118,17 +124,17 @@ final class NotebookMacToolbarActions: ObservableObject {
 
     func clear() {
         publishDeferred {
-            self.canMarkAllPresent = false
-            self.canUndo = false
-            self.canToggleInspector = false
-            self.isAttendanceQuickMode = false
-            self.isInspectorPresented = false
-            self.isQuickKeypadPresented = false
-            self.addColumnAvailable = false
-            self.organizationMenuAvailable = false
-            self.groupManagementAvailable = false
+            self.setIfChanged(\.canMarkAllPresent, to: false)
+            self.setIfChanged(\.canUndo, to: false)
+            self.setIfChanged(\.canToggleInspector, to: false)
+            self.setIfChanged(\.isAttendanceQuickMode, to: false)
+            self.setIfChanged(\.isInspectorPresented, to: false)
+            self.setIfChanged(\.isQuickKeypadPresented, to: false)
+            self.setIfChanged(\.addColumnAvailable, to: false)
+            self.setIfChanged(\.organizationMenuAvailable, to: false)
+            self.setIfChanged(\.groupManagementAvailable, to: false)
             self.exportTextProvider = nil
-            self.isExportAvailable = false
+            self.setIfChanged(\.isExportAvailable, to: false)
             self.markAllPresentAction = nil
             self.attendanceQuickModeAction = nil
             self.toggleQuickKeypadAction = nil

@@ -453,9 +453,10 @@ extension NotebookModuleView {
     func toolbarStateKey(data: NotebookUiStateData) -> String {
         let classKey = currentClass?.id ?? -1
         let groupKey = selectedGroupId ?? -1
-        let inspectorKey = inspectorSelection?.id ?? "none"
         let tabKey = bridge.selectedNotebookTabId ?? "all"
-        return "\(classKey)|\(tabKey)|\(groupKey)|\(surfaceMode.rawValue)|\(managedColumns(data: data).count)|\(filteredRows(data: data).count)|\(inspectorKey)|\(isInspectorPresented)|\(isQuickKeypadPresented)|\(undoStack.count)|\(isAttendanceQuickMode)|\(bridge.notebookSplitSaveState.state)"
+        let managedColumnCount = managedColumns(data: data).count
+        let inspectorAvailable = inspectorSelection != nil || managedColumnCount > 0
+        return "\(classKey)|\(tabKey)|\(groupKey)|\(surfaceMode.rawValue)|\(managedColumnCount)|\(filteredRows(data: data).count)|\(inspectorAvailable)|\(isInspectorPresented)|\(isQuickKeypadPresented)|\(undoStack.count)|\(isAttendanceQuickMode)"
     }
 
     var notebookRiskRefreshKey: String {

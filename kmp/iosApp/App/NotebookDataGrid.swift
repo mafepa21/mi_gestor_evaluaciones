@@ -561,16 +561,23 @@ struct NotebookDataGrid<FixedTopAccessory: View, DividerHandle: View, TrailingFi
         }
         .frame(width: fixedColumnWidth, alignment: .topLeading)
         .clipped()
-        .background(fixedColumnBackground)
+        .background {
+            if isFixedColumnResizing {
+                fixedColumnBackground
+            } else {
+                Rectangle()
+                    .fill(fixedColumnBackground)
+                    .shadow(
+                        color: fixedColumnShadowColor,
+                        radius: fixedColumnShadowRadius,
+                        x: 1,
+                        y: 0
+                    )
+            }
+        }
         .overlay(alignment: .trailing) {
             fixedColumnSeparator
         }
-        .shadow(
-            color: isFixedColumnResizing ? .clear : fixedColumnShadowColor,
-            radius: isFixedColumnResizing ? 0 : fixedColumnShadowRadius,
-            x: 1,
-            y: 0
-        )
         .transaction { transaction in
             if isFixedColumnResizing {
                 transaction.disablesAnimations = true
@@ -626,11 +633,19 @@ struct NotebookDataGrid<FixedTopAccessory: View, DividerHandle: View, TrailingFi
         }
         .frame(width: trailingFixedColumnWidth, alignment: .topLeading)
         .clipped()
-        .background(fixedColumnBackground)
+        .background {
+            Rectangle()
+                .fill(fixedColumnBackground)
+                .shadow(
+                    color: fixedColumnShadowColor,
+                    radius: fixedColumnShadowRadius,
+                    x: -1,
+                    y: 0
+                )
+        }
         .overlay(alignment: .leading) {
             fixedColumnSeparator
         }
-        .shadow(color: fixedColumnShadowColor, radius: fixedColumnShadowRadius, x: -1, y: 0)
         .zIndex(2)
     }
 

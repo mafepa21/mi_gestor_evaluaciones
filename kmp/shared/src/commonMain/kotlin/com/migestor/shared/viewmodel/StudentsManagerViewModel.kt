@@ -6,9 +6,11 @@ import com.migestor.shared.repository.ClassesRepository
 import com.migestor.shared.repository.StudentsRepository
 import com.migestor.shared.usecase.XlsxImportPreview
 import com.migestor.shared.usecase.XlsxStudentImporter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -47,36 +49,60 @@ class StudentsManagerViewModel(
     val importSelectedIds: StateFlow<Set<Int>> = _importSelectedIds.asStateFlow()
 
     private val xlsxImporter = XlsxStudentImporter()
+    private val bulkMutationDepth = MutableStateFlow(0)
 
     init {
-        combine(
-            studentsRepository.observeStudents(),
-            classesRepository.observeClasses()
-        ) { students, classes ->
-            students to classes
-        }
-        .onEach { (students, classes) ->
-            // Query each class once — O(C) DB queries instead of O(S * C)
-            val classesByStudentId = mutableMapOf<Long, MutableList<SchoolClass>>()
-            for (schoolClass in classes) {
-                val enrolledStudents = classesRepository.listStudentsInClass(schoolClass.id)
-                for (enrolled in enrolledStudents) {
-                    classesByStudentId.getOrPut(enrolled.id) { mutableListOf() }.add(schoolClass)
+        scope.launch {
+            combine(
+                studentsRepository.observeStudents(),
+                classesRepository.observeClasses(),
+                bulkMutationDepth
+            ) { students, classes, depth ->
+                Triple(students, classes, depth)
+            }
+                .catch { e -> _state.value = StudentsUiState.Error(e.message ?: "Error") }
+                .collectLatest { (students, classes, depth) ->
+                    // Durante importación/asignación/borrado masivo se omiten recargas intermedias;
+                    // al cerrar el lote (depth vuelve a 0) se ejecuta una única recarga O(C).
+                    if (depth > 0) return@collectLatest
+                    if (_state.value is StudentsUiState.Data) {
+                        delay(REACTIVE_DEBOUNCE_MS)
+                    }
+                    try {
+                        // Query each class once — O(C) DB queries instead of O(S * C)
+                        val classesByStudentId = mutableMapOf<Long, MutableList<SchoolClass>>()
+                        for (schoolClass in classes) {
+                            val enrolledStudents = classesRepository.listStudentsInClass(schoolClass.id)
+                            for (enrolled in enrolledStudents) {
+                                classesByStudentId.getOrPut(enrolled.id) { mutableListOf() }.add(schoolClass)
+                            }
+                        }
+                        val studentsWithClasses = students.map { student ->
+                            StudentWithClasses(
+                                student = student,
+                                assignedClasses = classesByStudentId[student.id].orEmpty()
+                            )
+                        }
+                        _state.value = StudentsUiState.Data(
+                            studentsWithClasses = studentsWithClasses,
+                            allClasses = classes
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        _state.value = StudentsUiState.Error(e.message ?: "Error")
+                    }
                 }
-            }
-            val studentsWithClasses = students.map { student ->
-                StudentWithClasses(
-                    student = student,
-                    assignedClasses = classesByStudentId[student.id].orEmpty()
-                )
-            }
-            _state.value = StudentsUiState.Data(
-                studentsWithClasses = studentsWithClasses,
-                allClasses = classes
-            )
         }
-        .catch { e -> _state.value = StudentsUiState.Error(e.message ?: "Error") }
-        .launchIn(scope)
+    }
+
+    private inline fun runBulkMutation(block: () -> Unit) {
+        bulkMutationDepth.update { it + 1 }
+        try {
+            block()
+        } finally {
+            bulkMutationDepth.update { (it - 1).coerceAtLeast(0) }
+        }
     }
 
     fun search(query: String) {
@@ -120,8 +146,12 @@ class StudentsManagerViewModel(
     fun assignSelectedToClass(schoolClass: SchoolClass, onComplete: (Int) -> Unit) {
         val ids = _selectedIds.value
         scope.launch {
-            ids.forEach { studentId ->
-                classesRepository.addStudentToClass(schoolClass.id, studentId)
+            if (ids.isNotEmpty()) {
+                runBulkMutation {
+                    ids.forEach { studentId ->
+                        classesRepository.addStudentToClass(schoolClass.id, studentId)
+                    }
+                }
             }
             onComplete(ids.size)
             clearSelection()
@@ -131,8 +161,12 @@ class StudentsManagerViewModel(
     fun deleteSelected(onComplete: (Int) -> Unit) {
         val ids = _selectedIds.value
         scope.launch {
-            ids.forEach { studentId ->
-                studentsRepository.deleteStudent(studentId)
+            if (ids.isNotEmpty()) {
+                runBulkMutation {
+                    ids.forEach { studentId ->
+                        studentsRepository.deleteStudent(studentId)
+                    }
+                }
             }
             onComplete(ids.size)
             clearSelection()
@@ -163,15 +197,19 @@ class StudentsManagerViewModel(
 
         scope.launch {
             var count = 0
-            for (student in toImport) {
-                val studentId = studentsRepository.saveStudent(
-                    firstName = student.firstName,
-                    lastName  = student.lastName
-                )
-                if (targetClassId != null) {
-                    classesRepository.addStudentToClass(targetClassId, studentId)
+            if (toImport.isNotEmpty()) {
+                runBulkMutation {
+                    for (student in toImport) {
+                        val studentId = studentsRepository.saveStudent(
+                            firstName = student.firstName,
+                            lastName  = student.lastName
+                        )
+                        if (targetClassId != null) {
+                            classesRepository.addStudentToClass(targetClassId, studentId)
+                        }
+                        count++
+                    }
                 }
-                count++
             }
             _importPreview.value    = null
             _importSelectedIds.value = emptySet()
@@ -192,5 +230,9 @@ class StudentsManagerViewModel(
             }
             onDone()
         }
+    }
+
+    private companion object {
+        const val REACTIVE_DEBOUNCE_MS = 120L
     }
 }

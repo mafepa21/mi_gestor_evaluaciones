@@ -322,7 +322,9 @@ class RubricEvaluationViewModel(
                     failed += studentId
                 }
             }
-            NotebookRefreshBus.emitRefresh()
+            if (failed.size < targets.size) {
+                NotebookRefreshBus.emitRefresh()
+            }
             onComplete(failed)
         }
     }
@@ -371,10 +373,9 @@ class RubricEvaluationViewModel(
                 }
                 require(classId > 0) { "No se pudo resolver la clase de la evaluación ${state.evaluationId}" }
 
-                val explicitColumnId = state.columnId?.takeIf { it.isNotBlank() }
-                val canonicalColumnId = notebookRepository.getColumnIdForEvaluation(state.evaluationId)
+                val effectiveColumnId = state.columnId?.takeIf { it.isNotBlank() }
+                    ?: notebookRepository.getColumnIdForEvaluation(state.evaluationId)
                     ?: "eval_${state.evaluationId}"
-                val effectiveColumnId = explicitColumnId ?: canonicalColumnId
 
                 notebookRepository.upsertGrade(
                     classId = classId,

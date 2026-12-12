@@ -39,7 +39,7 @@ class PreloadClassWorkspaceUseCase internal constructor(
         notebookRepository: NotebookRepository,
         classesRepository: ClassesRepository,
         attendanceRepository: AttendanceRepository,
-        notebookRowsPageSize: Long = 40,
+        @Suppress("UNUSED_PARAMETER") notebookRowsPageSize: Long = 40,
     ) : this(
         preloadDashboard = { classId, date ->
             dashboardOperationalRepository.getSnapshot(
@@ -49,9 +49,9 @@ class PreloadClassWorkspaceUseCase internal constructor(
             )
         },
         preloadNotebookStructure = { classId ->
-            notebookRepository.loadNotebookSummary(classId)
-            notebookRepository.listNotebookVisibleColumns(classId = classId, tabId = null)
-            notebookRepository.listNotebookRowsPage(classId = classId, limit = notebookRowsPageSize, offset = 0)
+            // Calienta el snapshot completo en la caché de NotebookRepository para que
+            // abrir el cuaderno de la clase sea inmediato en lugar de ejecutar queries desechables.
+            notebookRepository.loadNotebookSnapshot(classId)
         },
         preloadStudents = { classId ->
             classesRepository.listStudentsInClass(classId)

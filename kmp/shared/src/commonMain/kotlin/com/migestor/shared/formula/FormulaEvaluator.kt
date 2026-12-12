@@ -1,12 +1,32 @@
 package com.migestor.shared.formula
 
+import com.migestor.shared.usecase.Lock
+import com.migestor.shared.usecase.withLock
+
 class FormulaEvaluator {
     fun evaluate(expression: String, variables: Map<String, Double>): Double {
+        val expr = getOrParse(expression)
+        return expr.eval(variables)
+    }
+
+    private fun getOrParse(expression: String): Expr {
+        exprCacheLock.withLock {
+            exprCache.remove(expression)?.also { cached ->
+                exprCache[expression] = cached
+                return cached
+            }
+        }
         val normalized = expression
             .trim()
             .dropWhile { it == '=' }
-        val parser = Parser(tokenize(normalized), variables)
-        return parser.parseExpression()
+        val parsed = Parser(tokenize(normalized)).parseExpression()
+        return exprCacheLock.withLock {
+            exprCache[expression] = parsed
+            while (exprCache.size > MAX_CACHE_ENTRIES) {
+                exprCache.remove(exprCache.keys.first())
+            }
+            parsed
+        }
     }
 
     private fun tokenize(input: String): List<String> {
@@ -35,22 +55,12 @@ class FormulaEvaluator {
                         tokens += char.toString()
                     }
                 }
-                i + 1 < input.length && "${input[i]}${input[i + 1]}" in setOf("<=", ">=", "==", "!=", "<>") -> {
+                i + 1 < input.length && isTwoCharOperator(char, input[i + 1]) -> {
                     flushToken()
-                    tokens += "${input[i]}${input[i + 1]}"
+                    tokens += input.substring(i, i + 2)
                     i += 1
                 }
-                char == '[' -> {
-                    flushToken()
-                    val end = input.indexOf(']', startIndex = i + 1)
-                    if (end >= 0) {
-                        tokens += input.substring(i + 1, end)
-                        i = end
-                    } else {
-                        tokens += char.toString()
-                    }
-                }
-                char in listOf('+', '-', '*', '/', '(', ')', ';', '<', '>', '=') -> {
+                char in SINGLE_CHAR_OPERATORS -> {
                     flushToken()
                     tokens += char.toString()
                 }
@@ -79,69 +89,123 @@ class FormulaEvaluator {
         return tokens
     }
 
+    private sealed interface Expr {
+        fun eval(variables: Map<String, Double>): Double
+
+        data class NumberLiteral(val value: Double) : Expr {
+            override fun eval(variables: Map<String, Double>): Double = value
+        }
+
+        data class Variable(val name: String, val isIdentifier: Boolean) : Expr {
+            override fun eval(variables: Map<String, Double>): Double {
+                variables[name]?.let { return it }
+                if (isIdentifier) {
+                    error("Variable no encontrada en fórmula: $name")
+                }
+                error("Token no soportado: $name")
+            }
+        }
+
+        data class Negate(val operand: Expr) : Expr {
+            override fun eval(variables: Map<String, Double>): Double = -operand.eval(variables)
+        }
+
+        data class Compare(val operator: String, val left: Expr, val right: Expr) : Expr {
+            override fun eval(variables: Map<String, Double>): Double {
+                val l = left.eval(variables)
+                val r = right.eval(variables)
+                return when (operator) {
+                    "<" -> bool(l < r)
+                    ">" -> bool(l > r)
+                    "<=" -> bool(l <= r)
+                    ">=" -> bool(l >= r)
+                    "==", "=" -> bool(l == r)
+                    "!=", "<>" -> bool(l != r)
+                    else -> error("Operador no soportado: $operator")
+                }
+            }
+        }
+
+        data class AddSub(val isAdd: Boolean, val left: Expr, val right: Expr) : Expr {
+            override fun eval(variables: Map<String, Double>): Double {
+                val l = left.eval(variables)
+                val r = right.eval(variables)
+                return if (isAdd) l + r else l - r
+            }
+        }
+
+        data class MulDiv(val isMul: Boolean, val left: Expr, val right: Expr) : Expr {
+            override fun eval(variables: Map<String, Double>): Double {
+                val l = left.eval(variables)
+                val r = right.eval(variables)
+                return if (isMul) {
+                    l * r
+                } else {
+                    require(r != 0.0) { "División por cero" }
+                    l / r
+                }
+            }
+        }
+
+        data class FunctionCall(
+            val nameRaw: String,
+            val nameUpper: String,
+            val args: List<Expr>,
+        ) : Expr {
+            override fun eval(variables: Map<String, Double>): Double {
+                val evaluated = List(args.size) { index -> args[index].eval(variables) }
+                return evalFunction(nameRaw, nameUpper, evaluated)
+            }
+        }
+    }
+
     private class Parser(
         private val tokens: List<String>,
-        private val variables: Map<String, Double>,
     ) {
         private var pos: Int = 0
 
-        fun parseExpression(): Double {
+        fun parseExpression(): Expr {
             val result = parseComparison()
             require(isAtEnd()) { "Token inesperado: ${peek()}" }
             return result
         }
 
-        private fun parseComparison(): Double {
+        private fun parseComparison(): Expr {
             var left = parseAddSub()
             while (match("<", ">", "<=", ">=", "==", "=", "!=", "<>")) {
                 val operator = previous()
                 val right = parseAddSub()
-                left = when (operator) {
-                    "<" -> bool(left < right)
-                    ">" -> bool(left > right)
-                    "<=" -> bool(left <= right)
-                    ">=" -> bool(left >= right)
-                    "==", "=" -> bool(left == right)
-                    "!=", "<>" -> bool(left != right)
-                    else -> error("Operador no soportado: $operator")
-                }
+                left = Expr.Compare(operator, left, right)
             }
             return left
         }
 
-        private fun parseAddSub(): Double {
+        private fun parseAddSub(): Expr {
             var left = parseMulDiv()
             while (match("+", "-")) {
                 val operator = previous()
                 val right = parseMulDiv()
-                left = if (operator == "+") left + right else left - right
+                left = Expr.AddSub(operator == "+", left, right)
             }
             return left
         }
 
-        private fun parseMulDiv(): Double {
+        private fun parseMulDiv(): Expr {
             var left = parseUnary()
             while (match("*", "/")) {
                 val operator = previous()
                 val right = parseUnary()
-                left = when (operator) {
-                    "*" -> left * right
-                    "/" -> {
-                        require(right != 0.0) { "División por cero" }
-                        left / right
-                    }
-                    else -> error("Operador no soportado: $operator")
-                }
+                left = Expr.MulDiv(operator == "*", left, right)
             }
             return left
         }
 
-        private fun parseUnary(): Double {
-            if (match("-")) return -parseUnary()
+        private fun parseUnary(): Expr {
+            if (match("-")) return Expr.Negate(parseUnary())
             return parsePrimary()
         }
 
-        private fun parsePrimary(): Double {
+        private fun parsePrimary(): Expr {
             if (match("(")) {
                 val value = parseComparison()
                 require(match(")")) { "Paréntesis desbalanceados" }
@@ -149,31 +213,79 @@ class FormulaEvaluator {
             }
 
             val token = advance()
-            token.toDoubleOrNull()?.let { return it }
+            token.toDoubleOrNull()?.let { return Expr.NumberLiteral(it) }
 
-            if (isIdentifier(token) && match("(")) {
-                val args = mutableListOf<Double>()
+            val identifier = isIdentifier(token)
+            if (identifier && match("(")) {
+                val args = mutableListOf<Expr>()
                 if (!check(")")) {
                     do {
                         args += parseComparison()
                     } while (match(";"))
                 }
                 require(match(")")) { "Paréntesis desbalanceados en función $token" }
-                return evalFunction(token, args)
+                return Expr.FunctionCall(token, token.uppercase(), args)
             }
 
-            variables[token]?.let { return it }
-
-            if (isIdentifier(token)) {
-                return variables[token]
-                    ?: error("Variable no encontrada en fórmula: $token")
-            }
-
-            error("Token no soportado: $token")
+            return Expr.Variable(token, identifier)
         }
 
-        private fun evalFunction(nameRaw: String, args: List<Double>): Double {
-            val name = nameRaw.uppercase()
+        private fun match(vararg expected: String): Boolean {
+            if (isAtEnd()) return false
+            val current = peek()
+            for (candidate in expected) {
+                if (current == candidate) {
+                    pos += 1
+                    return true
+                }
+            }
+            return false
+        }
+
+        private fun check(expected: String): Boolean {
+            if (isAtEnd()) return false
+            return peek() == expected
+        }
+
+        private fun advance(): String {
+            require(!isAtEnd()) { "Expresión incompleta" }
+            return tokens[pos++]
+        }
+
+        private fun previous(): String = tokens[pos - 1]
+        private fun peek(): String = tokens[pos]
+        private fun isAtEnd(): Boolean = pos >= tokens.size
+    }
+
+    companion object {
+        private const val MAX_CACHE_ENTRIES = 256
+        private val exprCacheLock = Lock()
+        private val exprCache = LinkedHashMap<String, Expr>()
+
+        private val SINGLE_CHAR_OPERATORS = setOf('+', '-', '*', '/', '(', ')', ';', '<', '>', '=')
+
+        private fun isTwoCharOperator(first: Char, second: Char): Boolean = when (first) {
+            '<' -> second == '=' || second == '>'
+            '>' -> second == '='
+            '=' -> second == '='
+            '!' -> second == '='
+            else -> false
+        }
+
+        private fun isIdentifier(value: String): Boolean {
+            if (value.isEmpty()) return false
+            val first = value[0]
+            if (!((first in 'A'..'Z') || (first in 'a'..'z') || first == '_')) return false
+            for (i in 1 until value.length) {
+                val c = value[i]
+                if (!((c in 'A'..'Z') || (c in 'a'..'z') || (c in '0'..'9') || c == '_')) return false
+            }
+            return true
+        }
+
+        private fun bool(value: Boolean): Double = if (value) 1.0 else 0.0
+
+        private fun evalFunction(nameRaw: String, name: String, args: List<Double>): Double {
             return when (name) {
                 "IF", "SI" -> {
                     require(args.size == 3) { "$name requiere 3 argumentos" }
@@ -225,35 +337,6 @@ class FormulaEvaluator {
             return rounded / factor
         }
 
-        private fun bool(value: Boolean): Double = if (value) 1.0 else 0.0
-
-        private fun isIdentifier(value: String): Boolean = value.matches(Regex("[A-Za-z_][A-Za-z0-9_]*"))
-
-        private fun match(vararg expected: String): Boolean {
-            if (isAtEnd()) return false
-            if (expected.any { check(it) }) {
-                pos += 1
-                return true
-            }
-            return false
-        }
-
-        private fun check(expected: String): Boolean {
-            if (isAtEnd()) return false
-            return peek() == expected
-        }
-
-        private fun advance(): String {
-            require(!isAtEnd()) { "Expresión incompleta" }
-            return tokens[pos++]
-        }
-
-        private fun previous(): String = tokens[pos - 1]
-        private fun peek(): String = tokens[pos]
-        private fun isAtEnd(): Boolean = pos >= tokens.size
-    }
-
-    companion object {
         private fun Double.pow(power: Int): Double {
             var result = 1.0
             repeat(kotlin.math.abs(power)) { result *= 10.0 }

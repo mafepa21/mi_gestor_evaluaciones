@@ -31,6 +31,7 @@ class BuildNotebookSheetUseCase(
     private val getNotebookUseCase: GetNotebookUseCase,
     private val formulaEvaluator: FormulaEvaluator = FormulaEvaluator(),
     private val buildNotebookInsightsUseCase: BuildNotebookInsightsUseCase = BuildNotebookInsightsUseCase(),
+    private val averageCache: AverageCache = AverageCache(),
 ) {
     suspend fun build(
         classId: Long,
@@ -52,6 +53,7 @@ class BuildNotebookSheetUseCase(
                 providedEvaluations = evaluations,
                 providedGrades = persistedGrades,
                 providedCells = persistedCells,
+                computeAverages = false,
             )
             val columns = NotebookPerformanceDebug.measure("mergeColumns") {
                 mergeColumns(evaluations, tabs, configuredColumns)
@@ -61,7 +63,7 @@ class BuildNotebookSheetUseCase(
                     rows = base.rows,
                     columns = columns,
                     evaluations = evaluations,
-                    averageCache = AverageCache(),
+                    averageCache = averageCache,
                 )
             }
             val resolvedSheet = NotebookSheet(
@@ -232,12 +234,15 @@ class BuildNotebookSheetUseCase(
 
         return rows.map { row ->
             val explanation = explanationsByStudentId[row.student.id]
-            row.copy(
-                weightedAverage = explanation?.average,
-                averageExplanation = explanation,
-                persistedCells = row.persistedCells,
-                persistedGrades = row.persistedGrades
-            )
+            val newAverage = explanation?.average
+            if (row.weightedAverage == newAverage && row.averageExplanation == explanation) {
+                row
+            } else {
+                row.copy(
+                    weightedAverage = newAverage,
+                    averageExplanation = explanation,
+                )
+            }
         }
     }
 }

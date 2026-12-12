@@ -1,10 +1,15 @@
 package com.migestor.shared.viewmodel
 
 import com.migestor.shared.domain.*
+import com.migestor.shared.util.NotebookRefreshBus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -294,5 +299,62 @@ class RubricBulkEvaluationViewModelTest {
         assertEquals(null, callsFor3["listRubrics"])
         val (_, callsFor30) = loadWith(30)
         assertEquals(callsFor3, callsFor30)
+    }
+
+    @Test
+    fun `saveAll emits a single NotebookRefreshBus signal for all students`() = runTest {
+        val rubricDetail = RubricDetail(
+            rubric = Rubric(id = 1L, name = "R1"),
+            criteria = listOf(
+                RubricCriterionWithLevels(
+                    criterion = RubricCriterion(id = 1, rubricId = 1L, description = "C1", weight = 1.0, order = 0),
+                    levels = listOf(RubricLevel(id = 11, criterionId = 1, name = "L1", points = 4, order = 1))
+                )
+            )
+        )
+        var columnLookupCalls = 0
+        val fakeNotebook = object : FakeRubricEvalNotebookRepository() {
+            override suspend fun listStudentsInClass(classId: Long): List<Student> = listOf(
+                Student(id = 1L, firstName = "Ana", lastName = "Lopez"),
+                Student(id = 2L, firstName = "Luis", lastName = "Ruiz"),
+                Student(id = 3L, firstName = "Sara", lastName = "Gil"),
+            )
+            override suspend fun getColumnIdForEvaluation(evaluationId: Long): String? {
+                columnLookupCalls++
+                return "col_10"
+            }
+        }
+        val fakeRubrics = object : FakeRubricEvalRubricsRepository() {
+            override suspend fun getRubricDetail(rubricId: Long): RubricDetail? = rubricDetail
+        }
+        val vmScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val viewModel = RubricBulkEvaluationViewModel(
+            rubricsRepository = fakeRubrics,
+            studentsRepository = FakeRubricEvalStudentsRepository(),
+            notebookRepository = fakeNotebook,
+            gradesRepository = FakeRubricEvalGradesRepository(),
+            scope = vmScope
+        )
+
+        var refreshCount = 0
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            NotebookRefreshBus.refreshSignal.collect { refreshCount++ }
+        }
+        try {
+            viewModel.load(classId = 100L, evaluationId = 10L, rubricId = 1L, columnId = null)
+            advanceUntilIdle()
+
+            viewModel.selectLevel(1L, criterionId = 1L, levelId = 11L)
+            viewModel.selectLevel(2L, criterionId = 1L, levelId = 11L)
+            viewModel.selectLevel(3L, criterionId = 1L, levelId = 11L)
+
+            viewModel.saveAll()
+            advanceUntilIdle()
+            assertEquals(1, refreshCount, "saveAll debe emitir una sola señal de refresco para todo el lote")
+            assertEquals(1, columnLookupCalls, "getColumnIdForEvaluation debe resolverse una vez por lote")
+        } finally {
+            collector.cancel()
+            vmScope.cancel()
+        }
     }
 }

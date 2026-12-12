@@ -1,14 +1,16 @@
 package com.migestor.data.repository
 
+import app.cash.sqldelight.Query
 import app.cash.sqldelight.coroutines.asFlow
 import app.cash.sqldelight.coroutines.mapToList
 import com.migestor.data.db.AppDatabase
 import com.migestor.shared.domain.*
 import com.migestor.shared.repository.*
 import com.migestor.shared.usecase.BuildNotebookSheetUseCase
+import com.migestor.shared.usecase.Lock
 import com.migestor.shared.usecase.NotebookSheetMemoryCache
 import com.migestor.shared.usecase.notebookSheetCacheKey
-import com.migestor.shared.util.NotebookRefreshBus
+import com.migestor.shared.usecase.withLock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -43,7 +45,48 @@ class NotebookRepositorySqlDelight(
     private val sheetCache: NotebookSheetMemoryCache = NotebookSheetMemoryCache(),
 ) : NotebookRepository {
 
+    private val tokenLock = Lock()
+    private var dbChangeToken: Long = 0L
+    private val fastSnapshotCache = LinkedHashMap<Long, Pair<Long, NotebookSheet>>()
+    private val maxFastCacheEntries = 6
+
+    // Listener ligero sobre las 9 fuentes de loadNotebookSnapshot: cualquier escritura SQLDelight
+    // (desde este repositorio, SyncLAN, alumnado, evaluaciones, notas o celdas) incrementa el token
+    // para que el fast-path nunca devuelva un snapshot obsoleto.
+    private val dbMutationListener = Query.Listener {
+        tokenLock.withLock {
+            dbChangeToken += 1L
+        }
+    }
+
+    init {
+        val q = db.appDatabaseQueries
+        q.selectStudentsByClass(0L).addListener(dbMutationListener)
+        q.selectEvaluationsByClass(0L).addListener(dbMutationListener)
+        q.selectTabsByClass(0L).addListener(dbMutationListener)
+        q.selectColumnsByClass(0L).addListener(dbMutationListener)
+        q.selectColumnCategoriesByClass(0L).addListener(dbMutationListener)
+        q.selectWorkGroupsByClass(0L).addListener(dbMutationListener)
+        q.selectWorkGroupMembersByClass(0L).addListener(dbMutationListener)
+        q.selectGradesByClass(0L).addListener(dbMutationListener)
+        q.selectNotebookCellsByClass(0L).addListener(dbMutationListener)
+    }
+
     override suspend fun loadNotebookSnapshot(classId: Long): NotebookSheet = withContext(Dispatchers.Default) {
+        // 0. Fast-path: si no hubo cambios en DB desde la última lectura de esta clase,
+        // devolver el snapshot sin lanzar las 9 queries SQL ni ordenar claves.
+        var fastHit: NotebookSheet? = null
+        val tokenBefore = tokenLock.withLock {
+            val token = dbChangeToken
+            val cached = fastSnapshotCache.remove(classId)
+            if (cached != null && cached.first == token) {
+                fastSnapshotCache[classId] = cached
+                fastHit = cached.second
+            }
+            token
+        }
+        fastHit?.let { return@withContext it }
+
         // 1. Cargar las 9 fuentes de datos en paralelo para minimizar latencia de DB.
         val students: List<Student>
         val evaluations: List<Evaluation>
@@ -76,7 +119,7 @@ class NotebookRepositorySqlDelight(
             cells            = cellsD.await()
         }
 
-        // 2. Comprobar si el sheet ya está en caché con la misma clave de versión.
+        // 2. Comprobar si el sheet ya está en caché por contenido (p. ej. si el cambio fue en otra clase).
         val cacheKey = notebookSheetCacheKey(
             classId    = classId,
             students   = students,
@@ -88,10 +131,7 @@ class NotebookRepositorySqlDelight(
             grades     = grades,
             cells      = cells,
         )
-        sheetCache.get(cacheKey)?.let { return@withContext it }
-
-        // 3. Cache miss → construir el sheet completo y almacenarlo.
-        val sheet = buildNotebookSheetUseCase.build(
+        val sheet = sheetCache.get(cacheKey) ?: buildNotebookSheetUseCase.build(
             classId           = classId,
             evaluations       = evaluations,
             students          = students,
@@ -102,8 +142,20 @@ class NotebookRepositorySqlDelight(
             workGroupMembers  = members,
             persistedGrades   = grades,
             persistedCells    = cells,
-        )
-        sheetCache.put(cacheKey, sheet)
+        ).also { built ->
+            sheetCache.put(cacheKey, built)
+        }
+
+        // 3. Guardar en fast-cache solo si no hubo escrituras concurrentes durante la lectura.
+        tokenLock.withLock {
+            if (dbChangeToken == tokenBefore) {
+                fastSnapshotCache.remove(classId)
+                fastSnapshotCache[classId] = tokenBefore to sheet
+                while (fastSnapshotCache.size > maxFastCacheEntries) {
+                    fastSnapshotCache.remove(fastSnapshotCache.keys.first())
+                }
+            }
+        }
         sheet
     }
 
@@ -161,7 +213,20 @@ class NotebookRepositorySqlDelight(
 
     /** Invalida la caché de sheet para la clase indicada. Llamar tras cualquier mutación. */
     private fun invalidateCache(classId: Long) {
+        tokenLock.withLock {
+            dbChangeToken += 1L
+            fastSnapshotCache.remove(classId)
+        }
         sheetCache.invalidate(classId)
+    }
+
+    /** Invalida toda la caché de sheets (cuando la mutación no aporta classId). */
+    private fun invalidateAllCaches() {
+        tokenLock.withLock {
+            dbChangeToken += 1L
+            fastSnapshotCache.clear()
+        }
+        sheetCache.clear()
     }
 
     override fun observeStudentChanges(classId: Long): Flow<List<Student>> {
@@ -196,19 +261,25 @@ class NotebookRepositorySqlDelight(
     }
 
     override suspend fun addStudent(classId: Long, firstName: String, lastName: String, isInjured: Boolean): Student = withContext(Dispatchers.Default) {
-        invalidateCache(classId)
-        val studentId = studentsRepository.saveStudent(
-            firstName = firstName,
-            lastName = lastName,
-            isInjured = isInjured
-        )
-        classesRepository.addStudentToClass(classId, studentId)
-        Student(id = studentId, firstName = firstName, lastName = lastName, isInjured = isInjured)
+        try {
+            val studentId = studentsRepository.saveStudent(
+                firstName = firstName,
+                lastName = lastName,
+                isInjured = isInjured
+            )
+            classesRepository.addStudentToClass(classId, studentId)
+            Student(id = studentId, firstName = firstName, lastName = lastName, isInjured = isInjured)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun removeStudent(classId: Long, studentId: Long) {
-        invalidateCache(classId)
-        classesRepository.removeStudentFromClass(classId, studentId)
+        try {
+            classesRepository.removeStudentFromClass(classId, studentId)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun listStudentsInClass(classId: Long): List<Student> {
@@ -216,31 +287,38 @@ class NotebookRepositorySqlDelight(
     }
 
     override suspend fun saveGrade(classId: Long, studentId: Long, columnId: String, evaluationId: Long?, value: Double?): Long {
-        invalidateCache(classId)
-        return gradesRepository.saveGrade(
-            classId = classId,
-            studentId = studentId,
-            columnId = columnId,
-            evaluationId = evaluationId,
-            value = value
-        )
+        return try {
+            gradesRepository.saveGrade(
+                classId = classId,
+                studentId = studentId,
+                columnId = columnId,
+                evaluationId = evaluationId,
+                value = value
+            )
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun saveQueuedCellDrafts(classId: Long, drafts: List<NotebookQueuedCellDraft>) = withContext(Dispatchers.Default) {
         if (drafts.isEmpty()) return@withContext
         val now = Clock.System.now().toEpochMilliseconds()
-        db.transaction {
-            drafts.forEach { draft ->
-                when (draft.columnType) {
-                    NotebookColumnType.NUMERIC -> saveQueuedNumericDraft(classId, draft, now)
-                    NotebookColumnType.TEXT,
-                    NotebookColumnType.ATTENDANCE -> saveQueuedTextDraft(classId, draft, now)
-                    NotebookColumnType.CHECK -> saveQueuedBoolDraft(classId, draft, now)
-                    NotebookColumnType.ICON -> saveQueuedIconDraft(classId, draft, now)
-                    NotebookColumnType.ORDINAL -> saveQueuedOrdinalDraft(classId, draft, now)
-                    else -> Unit
+        try {
+            db.transaction {
+                drafts.forEach { draft ->
+                    when (draft.columnType) {
+                        NotebookColumnType.NUMERIC -> saveQueuedNumericDraft(classId, draft, now)
+                        NotebookColumnType.TEXT,
+                        NotebookColumnType.ATTENDANCE -> saveQueuedTextDraft(classId, draft, now)
+                        NotebookColumnType.CHECK -> saveQueuedBoolDraft(classId, draft, now)
+                        NotebookColumnType.ICON -> saveQueuedIconDraft(classId, draft, now)
+                        NotebookColumnType.ORDINAL -> saveQueuedOrdinalDraft(classId, draft, now)
+                        else -> Unit
+                    }
                 }
             }
+        } finally {
+            invalidateCache(classId)
         }
     }
 
@@ -362,24 +440,36 @@ class NotebookRepositorySqlDelight(
     }
 
     override suspend fun saveTab(classId: Long, tab: NotebookTab) {
-        invalidateCache(classId)
-        notebookConfigRepository.saveTab(classId, tab)
+        try {
+            notebookConfigRepository.saveTab(classId, tab)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun deleteTab(tabId: String) {
         // tabId no incluye classId directamente; invalida toda la caché de forma conservadora.
-        sheetCache.clear()
-        notebookConfigRepository.deleteTab(tabId)
+        try {
+            notebookConfigRepository.deleteTab(tabId)
+        } finally {
+            invalidateAllCaches()
+        }
     }
 
     override suspend fun saveColumn(classId: Long, column: NotebookColumnDefinition) {
-        invalidateCache(classId)
-        notebookConfigRepository.saveColumn(classId, column)
+        try {
+            notebookConfigRepository.saveColumn(classId, column)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun saveAverageConfiguration(classId: Long, updates: List<NotebookAverageColumnConfig>) {
-        invalidateCache(classId)
-        notebookConfigRepository.saveAverageConfiguration(classId, updates)
+        try {
+            notebookConfigRepository.saveAverageConfiguration(classId, updates)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun previewDeleteColumn(classId: Long, columnId: String): NotebookDeletionImpact = withContext(Dispatchers.Default) {
@@ -399,11 +489,19 @@ class NotebookRepositorySqlDelight(
     }
 
     override suspend fun saveWorkGroup(classId: Long, workGroup: NotebookWorkGroup): Long {
-        return notebookConfigRepository.saveWorkGroup(classId, workGroup)
+        return try {
+            notebookConfigRepository.saveWorkGroup(classId, workGroup)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun deleteWorkGroup(groupId: Long) {
-        notebookConfigRepository.deleteWorkGroup(groupId)
+        try {
+            notebookConfigRepository.deleteWorkGroup(groupId)
+        } finally {
+            invalidateAllCaches()
+        }
     }
 
     override suspend fun listWorkGroupMembers(classId: Long, tabId: String?): List<NotebookWorkGroupMember> {
@@ -416,7 +514,11 @@ class NotebookRepositorySqlDelight(
         groupId: Long,
         studentIds: List<Long>,
     ) {
-        notebookConfigRepository.assignStudentsToWorkGroup(classId, tabId, groupId, studentIds)
+        try {
+            notebookConfigRepository.assignStudentsToWorkGroup(classId, tabId, groupId, studentIds)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun clearStudentsFromWorkGroup(
@@ -424,7 +526,11 @@ class NotebookRepositorySqlDelight(
         tabId: String,
         studentIds: List<Long>,
     ) {
-        notebookConfigRepository.clearStudentsFromWorkGroup(classId, tabId, studentIds)
+        try {
+            notebookConfigRepository.clearStudentsFromWorkGroup(classId, tabId, studentIds)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun replaceWorkGroups(
@@ -433,7 +539,11 @@ class NotebookRepositorySqlDelight(
         groups: List<NotebookWorkGroupBatchItem>,
         clearExisting: Boolean,
     ) {
-        notebookConfigRepository.replaceWorkGroups(classId, tabId, groups, clearExisting)
+        try {
+            notebookConfigRepository.replaceWorkGroups(classId, tabId, groups, clearExisting)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun deleteColumn(columnId: String) = withContext(Dispatchers.Default) {
@@ -453,27 +563,27 @@ class NotebookRepositorySqlDelight(
         val columnIdsToDelete = columnIdsLinkedTo(columnId, evaluationId)
 
         val classId = columnRow?.class_id
-        // Invalidar caché antes de eliminar datos.
-        classId?.let { invalidateCache(it) } ?: sheetCache.clear()
-        db.transaction {
-            columnIdsToDelete.forEach { id ->
-                if (classId != null) {
-                    db.appDatabaseQueries.deleteGradesByClassAndColumnId(classId, id)
-                } else {
-                    db.appDatabaseQueries.deleteGradesByColumnId(id)
+        try {
+            db.transaction {
+                columnIdsToDelete.forEach { id ->
+                    if (classId != null) {
+                        db.appDatabaseQueries.deleteGradesByClassAndColumnId(classId, id)
+                    } else {
+                        db.appDatabaseQueries.deleteGradesByColumnId(id)
+                    }
+                    db.appDatabaseQueries.deleteNotebookCellsByColumnId(id)
                 }
-                db.appDatabaseQueries.deleteNotebookCellsByColumnId(id)
             }
-        }
-        columnIdsToDelete.forEach { id ->
-            notebookConfigRepository.deleteColumn(id)
-        }
+            columnIdsToDelete.forEach { id ->
+                notebookConfigRepository.deleteColumn(id)
+            }
 
-        if (evaluationId != null && evaluationId > 0L) {
-            evaluationsRepository.deleteEvaluation(evaluationId)
+            if (evaluationId != null && evaluationId > 0L) {
+                evaluationsRepository.deleteEvaluation(evaluationId)
+            }
+        } finally {
+            classId?.let { invalidateCache(it) } ?: invalidateAllCaches()
         }
-
-        NotebookRefreshBus.emitRefresh()
     }
 
     override suspend fun listColumnCategories(classId: Long, tabId: String?): List<NotebookColumnCategory> {
@@ -481,8 +591,11 @@ class NotebookRepositorySqlDelight(
     }
 
     override suspend fun saveColumnCategory(classId: Long, category: NotebookColumnCategory) {
-        invalidateCache(classId)
-        notebookConfigRepository.saveColumnCategory(classId, category)
+        try {
+            notebookConfigRepository.saveColumnCategory(classId, category)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun previewDeleteColumnCategory(classId: Long, categoryId: String): NotebookDeletionImpact = withContext(Dispatchers.Default) {
@@ -503,37 +616,58 @@ class NotebookRepositorySqlDelight(
     }
 
     override suspend fun deleteColumnCategory(classId: Long, categoryId: String, preserveColumns: Boolean) = withContext(Dispatchers.Default) {
-        if (!preserveColumns) {
-            db.appDatabaseQueries.selectColumnsByCategory(classId, categoryId).executeAsList()
-                .filter { it.is_locked != 1L }
-                .forEach { row ->
-                    deleteColumn(row.id)
-                }
+        try {
+            if (!preserveColumns) {
+                db.appDatabaseQueries.selectColumnsByCategory(classId, categoryId).executeAsList()
+                    .filter { it.is_locked != 1L }
+                    .forEach { row ->
+                        deleteColumn(row.id)
+                    }
+            }
+            notebookConfigRepository.deleteColumnCategory(classId, categoryId, preserveColumns = preserveColumns)
+        } finally {
+            invalidateCache(classId)
         }
-        notebookConfigRepository.deleteColumnCategory(classId, categoryId, preserveColumns = preserveColumns)
     }
 
     override suspend fun toggleCategoryCollapsed(classId: Long, categoryId: String, isCollapsed: Boolean) {
-        invalidateCache(classId)
-        notebookConfigRepository.toggleCategoryCollapsed(classId, categoryId, isCollapsed)
+        try {
+            notebookConfigRepository.toggleCategoryCollapsed(classId, categoryId, isCollapsed)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun reorderCategory(classId: Long, tabId: String, categoryId: String, targetCategoryId: String) {
-        invalidateCache(classId)
-        notebookConfigRepository.reorderCategory(classId, tabId, categoryId, targetCategoryId)
+        try {
+            notebookConfigRepository.reorderCategory(classId, tabId, categoryId, targetCategoryId)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun assignColumnToCategory(classId: Long, columnId: String, categoryId: String?) {
-        invalidateCache(classId)
-        notebookConfigRepository.assignColumnToCategory(classId, columnId, categoryId)
+        try {
+            notebookConfigRepository.assignColumnToCategory(classId, columnId, categoryId)
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun deleteEvaluation(evaluationId: Long) {
-        evaluationsRepository.deleteEvaluation(evaluationId)
+        try {
+            evaluationsRepository.deleteEvaluation(evaluationId)
+        } finally {
+            invalidateAllCaches()
+        }
     }
 
     override suspend fun duplicateConfigToClass(sourceClassId: Long, targetClassId: Long) {
-        notebookConfigRepository.duplicateConfigToClass(sourceClassId, targetClassId)
+        try {
+            notebookConfigRepository.duplicateConfigToClass(sourceClassId, targetClassId)
+        } finally {
+            invalidateCache(targetClassId)
+        }
     }
 
     override suspend fun getTabNamesForClass(classId: Long): List<String> = withContext(Dispatchers.Default) {
@@ -541,10 +675,14 @@ class NotebookRepositorySqlDelight(
     }
 
     override suspend fun createTab(classId: Long, tabName: String): String = withContext(Dispatchers.Default) {
-        val tabId = "TAB_${Clock.System.now().toEpochMilliseconds()}"
-        val tab = NotebookTab(id = tabId, title = tabName)
-        notebookConfigRepository.saveTab(classId, tab)
-        tabId
+        try {
+            val tabId = "TAB_${Clock.System.now().toEpochMilliseconds()}"
+            val tab = NotebookTab(id = tabId, title = tabName)
+            notebookConfigRepository.saveTab(classId, tab)
+            tabId
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun addColumnToTab(
@@ -554,42 +692,46 @@ class NotebookRepositorySqlDelight(
         columnType: NotebookColumnType,
         rubricId: Long?
     ): String = withContext(Dispatchers.Default) {
-        val tabs = notebookConfigRepository.listTabs(classId)
-        val targetTab = tabs.find { it.title == tabName } ?: throw Exception("Tab not found")
-        
-        val columnId = "COL_${Clock.System.now().toEpochMilliseconds()}"
-        
-        var evaluationId: Long? = null
-        if (columnType == NotebookColumnType.RUBRIC && rubricId != null) {
-            evaluationId = evaluationsRepository.saveEvaluation(
-                id = null,
-                classId = classId,
-                code = "RBC_${Clock.System.now().toEpochMilliseconds()}",
-                name = columnName,
-                type = "Rúbrica",
-                weight = 1.0,
-                formula = null,
-                rubricId = rubricId,
-                description = "Generada desde el cuaderno",
-                authorUserId = null,
-                createdAtEpochMs = 0,
-                updatedAtEpochMs = 0,
-                associatedGroupId = null,
-                deviceId = null,
-                syncVersion = 0
-            )
-        }
+        try {
+            val tabs = notebookConfigRepository.listTabs(classId)
+            val targetTab = tabs.find { it.title == tabName } ?: throw Exception("Tab not found")
 
-        val column = NotebookColumnDefinition(
-            id = evaluationId?.let { "eval_$it" } ?: columnId,
-            title = columnName,
-            type = columnType,
-            evaluationId = evaluationId,
-            rubricId = if (columnType == NotebookColumnType.RUBRIC) rubricId else null,
-            tabIds = listOf(targetTab.id)
-        )
-        notebookConfigRepository.saveColumn(classId, column)
-        return@withContext evaluationId?.let { "eval_$it" } ?: columnId
+            val columnId = "COL_${Clock.System.now().toEpochMilliseconds()}"
+
+            var evaluationId: Long? = null
+            if (columnType == NotebookColumnType.RUBRIC && rubricId != null) {
+                evaluationId = evaluationsRepository.saveEvaluation(
+                    id = null,
+                    classId = classId,
+                    code = "RBC_${Clock.System.now().toEpochMilliseconds()}",
+                    name = columnName,
+                    type = "Rúbrica",
+                    weight = 1.0,
+                    formula = null,
+                    rubricId = rubricId,
+                    description = "Generada desde el cuaderno",
+                    authorUserId = null,
+                    createdAtEpochMs = 0,
+                    updatedAtEpochMs = 0,
+                    associatedGroupId = null,
+                    deviceId = null,
+                    syncVersion = 0
+                )
+            }
+
+            val column = NotebookColumnDefinition(
+                id = evaluationId?.let { "eval_$it" } ?: columnId,
+                title = columnName,
+                type = columnType,
+                evaluationId = evaluationId,
+                rubricId = if (columnType == NotebookColumnType.RUBRIC) rubricId else null,
+                tabIds = listOf(targetTab.id)
+            )
+            notebookConfigRepository.saveColumn(classId, column)
+            evaluationId?.let { "eval_$it" } ?: columnId
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     override suspend fun getNotebookConfig(classId: Long): NotebookConfig = withContext(Dispatchers.Default) {
@@ -619,35 +761,39 @@ class NotebookRepositorySqlDelight(
         updatedAtEpochMs: Long,
         deviceId: String?,
         syncVersion: Long,
-    ) = withContext(Dispatchers.Default) {
-        // 1. Find the evaluation associated with the column
-        var evalId: Long? = evaluationId?.takeIf { it > 0L }
-        
-        val columnRow = db.appDatabaseQueries.selectColumnById(columnId).executeAsOneOrNull()
-        if (evalId == null && columnRow != null) {
-            evalId = columnRow.evaluation_id
-        } else if (evalId == null && columnId.startsWith("eval_")) {
-            // Handle generated columns (e.g. from BuildNotebookSheetUseCase)
-            evalId = columnId.removePrefix("eval_").toLongOrNull()
+    ): Unit = withContext(Dispatchers.Default) {
+        try {
+            // 1. Find the evaluation associated with the column
+            var evalId: Long? = evaluationId?.takeIf { it > 0L }
+
+            val columnRow = db.appDatabaseQueries.selectColumnById(columnId).executeAsOneOrNull()
+            if (evalId == null && columnRow != null) {
+                evalId = columnRow.evaluation_id
+            } else if (evalId == null && columnId.startsWith("eval_")) {
+                // Handle generated columns (e.g. from BuildNotebookSheetUseCase)
+                evalId = columnId.removePrefix("eval_").toLongOrNull()
+            }
+
+            // 2. Delegate to gradesRepository which handles the DB upsert correctly using columnId.
+            // ViewModels control NotebookRefreshBus emission at batch boundaries so bulk rubric
+            // saves and optimistic edits do not trigger redundant full notebook reloads.
+            gradesRepository.saveGrade(
+                classId = classId,
+                studentId = studentId,
+                columnId = columnId,
+                evaluationId = evalId,
+                value = numericValue,
+                rubricSelections = rubricSelections,
+                evidence = evidence,
+                createdAtEpochMs = createdAtEpochMs,
+                updatedAtEpochMs = updatedAtEpochMs,
+                deviceId = deviceId,
+                syncVersion = syncVersion
+            )
+            Unit
+        } finally {
+            invalidateCache(classId)
         }
-
-        // 2. Delegate to gradesRepository which handles the DB upsert correctly using columnId
-        gradesRepository.saveGrade(
-            classId = classId,
-            studentId = studentId,
-            columnId = columnId,
-            evaluationId = evalId,
-            value = numericValue,
-            rubricSelections = rubricSelections,
-            evidence = evidence,
-            createdAtEpochMs = createdAtEpochMs,
-            updatedAtEpochMs = updatedAtEpochMs,
-            deviceId = deviceId,
-            syncVersion = syncVersion
-        )
-
-        // 3. Notify refresh bus
-        NotebookRefreshBus.emitRefresh()
     }
 
     override suspend fun saveCell(
@@ -664,21 +810,24 @@ class NotebookRepositorySqlDelight(
         authorUserId: Long?,
         associatedGroupId: Long?
     ) {
-        invalidateCache(classId)
-        notebookCellsRepository.saveCell(
-            classId = classId,
-            studentId = studentId,
-            columnId = columnId,
-            textValue = textValue,
-            boolValue = boolValue,
-            iconValue = iconValue,
-            ordinalValue = ordinalValue,
-            note = note,
-            colorHex = colorHex,
-            attachmentUris = attachmentUris,
-            authorUserId = authorUserId,
-            associatedGroupId = associatedGroupId
-        )
+        try {
+            notebookCellsRepository.saveCell(
+                classId = classId,
+                studentId = studentId,
+                columnId = columnId,
+                textValue = textValue,
+                boolValue = boolValue,
+                iconValue = iconValue,
+                ordinalValue = ordinalValue,
+                note = note,
+                colorHex = colorHex,
+                attachmentUris = attachmentUris,
+                authorUserId = authorUserId,
+                associatedGroupId = associatedGroupId
+            )
+        } finally {
+            invalidateCache(classId)
+        }
     }
 
     private fun columnIdsLinkedTo(columnId: String, evaluationId: Long?): Set<String> {

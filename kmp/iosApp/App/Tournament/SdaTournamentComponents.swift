@@ -112,6 +112,8 @@ struct SdaStepperRow: View {
 /// Partido en calendario y cuadro: pista, equipos y marcador. Toda la fila es un botón.
 struct SdaMatchRow: View {
     let venue: Int
+    var courtTitle: String? = nil
+    var officialBadge: String? = nil
     let home: String
     let away: String
     let score: ScheduleMatchScore?
@@ -119,12 +121,28 @@ struct SdaMatchRow: View {
     let action: () -> Void
     @ScaledMetric(relativeTo: .body) private var tapSize: CGFloat = 44
 
+    private var resolvedCourtTitle: String {
+        courtTitle ?? "Pista \(venue)"
+    }
+
     var body: some View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Pista \(venue)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    Text(resolvedCourtTitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let officialBadge {
+                        Spacer(minLength: 8)
+                        Text(officialBadge)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Color.orange.opacity(0.12), in: Capsule())
+                            .lineLimit(1)
+                    }
+                }
                 HStack(alignment: .center, spacing: 8) {
                     Text(home)
                         .fontWeight(score?.winningSide == .home ? .bold : .regular)
@@ -153,7 +171,10 @@ struct SdaMatchRow: View {
     }
 
     private var accessibilityText: String {
-        var text = "Pista \(venue). \(home) contra \(away)."
+        var text = "\(resolvedCourtTitle). \(home) contra \(away)."
+        if let officialBadge {
+            text += " \(officialBadge)."
+        }
         if let score {
             text += " Resultado: \(score.homeScore) a \(score.awayScore)."
         } else {
@@ -302,5 +323,148 @@ struct SdaWorkGroupsManagerSheet: View {
             try? await Task.sleep(for: .seconds(4))
             if toast == message { toast = nil }
         }
+    }
+}
+
+
+// MARK: - Pilota Valenciana (Clasificación y Equilibrio de roles)
+
+struct SdaPilotaStandingsTable: View {
+    let rows: [PilotaStandingRow]
+    let roleLabel: String
+    let showsBonus: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("#")
+                    .frame(width: 24, alignment: .leading)
+                Text("Equipo")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Text("PJ")
+                    .frame(width: 28, alignment: .trailing)
+                Text("V-E-D")
+                    .frame(width: 52, alignment: .trailing)
+                Text("Dif")
+                    .frame(width: 36, alignment: .trailing)
+                if showsBonus {
+                    Text("HB")
+                        .frame(width: 28, alignment: .trailing)
+                }
+                Text("Pts")
+                    .frame(width: 36, alignment: .trailing)
+            }
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                HStack(spacing: 8) {
+                    Text("\(index + 1)")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(index < 3 ? EvaluationDesign.accent : .secondary)
+                        .frame(width: 24, alignment: .leading)
+                    Text(row.teamName)
+                        .font(.subheadline.weight(index == 0 ? .semibold : .regular))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("\(row.played)")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, alignment: .trailing)
+                    Text("\(row.wins)-\(row.draws)-\(row.losses)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 52, alignment: .trailing)
+                    Text(row.pointDifference > 0 ? "+\(row.pointDifference)" : "\(row.pointDifference)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: 36, alignment: .trailing)
+                    if showsBonus {
+                        Text("\(row.officiatedCompleted)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.orange)
+                            .frame(width: 28, alignment: .trailing)
+                    }
+                    Text("\(row.totalPoints)")
+                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .frame(width: 36, alignment: .trailing)
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+}
+
+struct SdaPilotaRoleBalanceCard: View {
+    let report: PilotaRoleBalanceReport
+    let roleLabel: String
+
+    var body: some View {
+        LearningSituationCard(title: "Equilibrio de roles") {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Label(
+                        report.isBalanced ? "Reparto equilibrado" : "Reparto ajustado",
+                        systemImage: report.isBalanced ? "checkmark.seal.fill" : "info.circle"
+                    )
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(report.isBalanced ? IOSAppStyle.success : .orange)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background((report.isBalanced ? IOSAppStyle.success : Color.orange).opacity(0.14), in: Capsule())
+
+                    Spacer(minLength: 8)
+
+                    Text("PJ \(rangeText(report.playedRange)) · \(roleLabel) \(rangeText(report.officiatedRange))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 8) {
+                    Text("Equipo")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("PJ")
+                        .frame(width: 32, alignment: .trailing)
+                    Text(roleLabel)
+                        .frame(width: 68, alignment: .trailing)
+                        .lineLimit(1)
+                    Text("Desc.")
+                        .frame(width: 40, alignment: .trailing)
+                    Text("Pistas")
+                        .frame(width: 44, alignment: .trailing)
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+                ForEach(report.rows) { row in
+                    HStack(spacing: 8) {
+                        Text(row.teamName)
+                            .font(.subheadline)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text("\(row.played)")
+                            .font(.subheadline.monospacedDigit())
+                            .frame(width: 32, alignment: .trailing)
+                        Text("\(row.officiated)")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                            .foregroundStyle(.orange)
+                            .frame(width: 68, alignment: .trailing)
+                        Text("\(row.rested)")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 40, alignment: .trailing)
+                        Text("\(row.courtsUsed)")
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 44, alignment: .trailing)
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
+        }
+    }
+
+    private func rangeText(_ range: ClosedRange<Int>) -> String {
+        range.lowerBound == range.upperBound ? "\(range.lowerBound)" : "\(range.lowerBound)–\(range.upperBound)"
     }
 }

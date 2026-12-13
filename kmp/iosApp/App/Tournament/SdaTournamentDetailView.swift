@@ -45,6 +45,8 @@ struct SdaTournamentDetailView: View {
     @State private var contentWidth: CGFloat = 0
     @State private var showingRegistration = false
     @State private var showingMembers = false
+    @State private var showingEditConfig = false
+    @State private var showingAbsences = false
     @State private var noteToDelete: TournamentNote?
     @State private var noteActionError: String?
     /// Llegaron cambios del otro dispositivo mientras había una hoja abierta: se recargan al cerrarla.
@@ -104,7 +106,7 @@ struct SdaTournamentDetailView: View {
         self.onDeleted = onDeleted
         self.onSaveFailedAtClose = onSaveFailedAtClose
         // Los formatos con cuadro abren en la línea de fases; los demás, en el calendario.
-        _selectedTab = State(initialValue: plan.format.includesKnockoutPhase ? .phases : .calendar)
+        _selectedTab = State(initialValue: plan.hasKnockoutPhase ? .phases : .calendar)
     }
 
     private var plan: TournamentPlan { store.plan }
@@ -115,7 +117,7 @@ struct SdaTournamentDetailView: View {
 
     /// En una liga y con ancho de sobra, la clasificación va al lado del calendario.
     private var showsStandingsBeside: Bool {
-        isWide && (plan.format == .roundRobin || plan.format == .rotation)
+        isWide && (plan.format == .roundRobin || plan.format == .rotation || (plan.format == .pilotaRotation && !plan.hasKnockoutPhase))
     }
 
     private var tabs: [Tab] {
@@ -123,6 +125,12 @@ struct SdaTournamentDetailView: View {
         switch plan.format {
         case .roundRobin, .rotation:
             base = showsStandingsBeside ? [.calendar, .teams] : [.calendar, .standings, .teams]
+        case .pilotaRotation:
+            if plan.hasKnockoutPhase {
+                base = [.phases, .calendar, .teams]
+            } else {
+                base = showsStandingsBeside ? [.calendar, .teams] : [.calendar, .standings, .teams]
+            }
         case .knockout, .groupStageKnockout, .leaguePlacement: base = [.phases, .calendar, .teams]
         }
         // «Notas» solo aparece cuando se ha apuntado algo en el modo directo.
@@ -182,6 +190,12 @@ struct SdaTournamentDetailView: View {
         .sheet(isPresented: $showingRegistration) {
             SdaTournamentRegistrationSheet(store: store, className: className)
         }
+        .sheet(isPresented: $showingEditConfig) {
+            SdaTournamentEditConfigSheet(store: store)
+        }
+        .sheet(isPresented: $showingAbsences) {
+            SdaTournamentAbsenceSheet(store: store, students: students, firstNames: firstNames)
+        }
         .confirmationDialog(
             "¿Borrar «\(plan.name)»?",
             isPresented: $isConfirmingDelete,
@@ -207,7 +221,7 @@ struct SdaTournamentDetailView: View {
         }
         .modifier(SdaLiveModePresentation(isPresented: $isLive) {
             NavigationStack {
-                SdaTournamentLiveView(store: store, bridge: bridgeReference, onExit: exitLiveMode)
+                SdaTournamentLiveView(store: store, bridge: bridgeReference, students: students, firstNames: firstNames, onExit: exitLiveMode)
             }
         })
         .onChange(of: isLive) { _, live in onLiveModeChange(live) }
@@ -239,6 +253,8 @@ struct SdaTournamentDetailView: View {
         .onChange(of: scoreTarget?.id) { _, _ in reloadPendingIfPossible() }
         .onChange(of: showingMembers) { _, _ in reloadPendingIfPossible() }
         .onChange(of: showingRegistration) { _, _ in reloadPendingIfPossible() }
+        .onChange(of: showingEditConfig) { _, _ in reloadPendingIfPossible() }
+        .onChange(of: showingAbsences) { _, _ in reloadPendingIfPossible() }
         .onChange(of: isLive) { _, _ in reloadPendingIfPossible() }
         .onChange(of: tabs) { _, newTabs in
             if !newTabs.contains(selectedTab) { selectedTab = .calendar }
@@ -453,6 +469,25 @@ struct SdaTournamentDetailView: View {
 
     private var moreActionsMenu: some View {
         Menu {
+            Button {
+                showingEditConfig = true
+            } label: {
+                Label("Configurar torneo…", systemImage: "slider.horizontal.3")
+            }
+            Button {
+                showingAbsences = true
+            } label: {
+                Label("¿Falta alguien hoy?…", systemImage: "person.fill.questionmark")
+            }
+            .disabled(plan.teams.isEmpty || rosterPhase != .ready)
+            if plan.format == .pilotaRotation, !plan.savedSchedule.isEmpty {
+                ShareLink(
+                    item: TournamentExportFormatter.teamSheetsText(tournament: plan, rounds: plan.savedSchedule),
+                    subject: Text("\(plan.name) · Fichas por equipo")
+                ) {
+                    Label("Exportar fichas por equipo", systemImage: "person.text.rectangle")
+                }
+            }
             Button {
                 showingRegistration = true
             } label: {
@@ -705,14 +740,53 @@ struct SdaTournamentDetailView: View {
 
     private func matchRow(_ slot: ScheduledMatchSlot) -> some View {
         let names = plan.displayTeams(for: slot)
+        let officialBadge = slot.officialTeam.map { "\(plan.officialRoleLabel): \($0)" }
+        let eligible = plan.format == .pilotaRotation
+            ? PilotaReconfigurator.eligibleOfficials(in: plan, matchID: slot.id)
+            : []
         return SdaMatchRow(
             venue: slot.venueNumber,
+            courtTitle: plan.format == .pilotaRotation ? plan.courtTitle(for: slot.venueNumber) : nil,
+            officialBadge: officialBadge,
             home: names.home,
             away: names.away,
             score: plan.result(for: slot),
             isEnabled: plan.canScore(slot)
         ) {
             scoreTarget = SdaScoreTarget(id: slot.id)
+        }
+        .contextMenu {
+            if plan.format == .pilotaRotation, !eligible.isEmpty {
+                Menu("Cambiar \(plan.officialRoleLabel)") {
+                    ForEach(eligible, id: \.self) { candidate in
+                        Button {
+                            store.mutate { _ = PilotaReconfigurator.swapOfficial(in: &$0, matchID: slot.id, newOfficial: candidate) }
+                        } label: {
+                            if candidate == slot.officialTeam {
+                                Label(candidate, systemImage: "checkmark")
+                            } else {
+                                Text(candidate)
+                            }
+                        }
+                    }
+                    if slot.officialTeam != nil {
+                        Button("Quitar \(plan.officialRoleLabel)", role: .destructive) {
+                            store.mutate { _ = PilotaReconfigurator.swapOfficial(in: &$0, matchID: slot.id, newOfficial: nil) }
+                        }
+                    }
+                }
+            }
+            if plan.format == .pilotaRotation, plan.venueCount > 1 {
+                Menu("Cambiar pista") {
+                    ForEach(1...plan.venueCount, id: \.self) { venue in
+                        if venue != slot.venueNumber {
+                            Button(plan.courtTitle(for: venue)) {
+                                store.mutate { _ = PilotaReconfigurator.swapMatchCourt(in: &$0, matchID: slot.id, targetVenue: venue) }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -723,7 +797,15 @@ struct SdaTournamentDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
-            SdaStandingsTable(standings: plan.leagueStandings)
+            if plan.format == .pilotaRotation {
+                SdaPilotaStandingsTable(
+                    rows: plan.pilotaStandings,
+                    roleLabel: plan.officialRoleLabel,
+                    showsBonus: plan.resolvedPilotaConfig.officiatingBonusPoints > 0
+                )
+            } else {
+                SdaStandingsTable(standings: plan.leagueStandings)
+            }
         }
     }
 
@@ -749,7 +831,15 @@ struct SdaTournamentDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
-            SdaPlacementLeagueTable(rows: plan.placementStandings)
+            if plan.format == .pilotaRotation {
+                SdaPilotaStandingsTable(
+                    rows: plan.pilotaStandings,
+                    roleLabel: plan.officialRoleLabel,
+                    showsBonus: plan.resolvedPilotaConfig.officiatingBonusPoints > 0
+                )
+            } else {
+                SdaPlacementLeagueTable(rows: plan.placementStandings)
+            }
         }
     }
 
@@ -766,8 +856,9 @@ struct SdaTournamentDetailView: View {
     /// Cuadro dibujado como árbol. Tocar un partido abre el marcador, igual que en el calendario.
     private var bracketPhaseContent: some View {
         VStack(alignment: .leading, spacing: 16) {
-            if plan.format == .leaguePlacement {
-                if !plan.placementLeagueIsClosed {
+            if plan.format == .leaguePlacement || (plan.format == .pilotaRotation && plan.hasKnockoutPhase) {
+                let leagueClosed = plan.format == .pilotaRotation ? plan.pilotaLeagueIsClosed : plan.placementLeagueIsClosed
+                if !leagueClosed {
                     LearningSituationInlineNotice(
                         kind: .info,
                         message: "Quedan \(sdaPlural(plan.pendingLeagueMatchCount, "partido", "partidos")) de liguilla. El cuadro se abre al terminar."
@@ -929,6 +1020,20 @@ struct SdaTournamentDetailView: View {
                     .accessibilityElement(children: .combine)
                 }
                 if !plan.teams.isEmpty {
+                    if plan.format == .pilotaRotation, !plan.savedSchedule.isEmpty {
+                        SdaPilotaRoleBalanceCard(
+                            report: plan.pilotaRoleBalance,
+                            roleLabel: plan.officialRoleLabel
+                        )
+                    }
+                    Button {
+                        showingAbsences = true
+                    } label: {
+                        Label("¿Falta alguien hoy? (Reorganizar)", systemImage: "person.fill.questionmark")
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(rosterPhase != .ready)
                     Button {
                         showingMembers = true
                     } label: {
@@ -1006,11 +1111,18 @@ struct SdaTournamentDetailView: View {
     private func scoreSheet(for target: SdaScoreTarget) -> some View {
         if let slot = store.plan.slots.first(where: { $0.id == target.id }) {
             let names = store.plan.displayTeams(for: slot)
+            let isPilota = store.plan.format == .pilotaRotation
+            let scoreStep = isPilota ? store.plan.resolvedPilotaConfig.scoringMode.step : 1
+            let requiresWinner = store.plan.isKnockoutSlot(slot)
+                || (isPilota && !store.plan.resolvedPilotaConfig.allowDraws)
             SdaMatchScoreSheet(
                 home: names.home,
                 away: names.away,
                 venue: slot.venueNumber,
-                requiresWinner: store.plan.isKnockoutSlot(slot),
+                courtTitle: isPilota ? store.plan.courtTitle(for: slot.venueNumber) : nil,
+                officialText: slot.officialTeam.map { "\(store.plan.officialRoleLabel): \($0)" },
+                scoreStep: scoreStep,
+                requiresWinner: requiresWinner,
                 initialScore: store.plan.result(for: slot),
                 onSave: { home, away in
                     store.mutate { $0.setScore(for: slot, home: home, away: away) }

@@ -21,6 +21,7 @@ struct SdaNewRegistrationTournamentSheet: View {
     @State private var expectedPairs = 24
     @State private var totalMinutes = 60
     @State private var placementRounds: Int?
+    @State private var pilotaConfig = PilotaTournamentConfig.defaultConfig(for: 15)
     @State private var isSaving = false
     @State private var errorMessage: String?
 
@@ -54,6 +55,14 @@ struct SdaNewRegistrationTournamentSheet: View {
                         transitionMinutes: $transitionMinutes,
                         placementRounds: $placementRounds
                     )
+                } else if format == .pilotaRotation {
+                    SdaPilotaPlanSections(
+                        editableTeamCount: $expectedPairs,
+                        venueCount: $venueCount,
+                        matchMinutes: $matchMinutes,
+                        transitionMinutes: $transitionMinutes,
+                        config: $pilotaConfig
+                    )
                 } else {
                     Section("Partidos") {
                         SdaStepperRow(title: "Pistas", value: $venueCount, range: 1...12, unit: "pistas")
@@ -76,6 +85,11 @@ struct SdaNewRegistrationTournamentSheet: View {
             .onChange(of: format) { _, newFormat in
                 // Esta modalidad está pensada para muchas pistas a la vez.
                 if newFormat == .leaguePlacement, venueCount == 2 { venueCount = 8 }
+                if newFormat == .pilotaRotation {
+                    expectedPairs = 15
+                    venueCount = 5
+                    pilotaConfig = PilotaTournamentConfig.defaultConfig(for: 15)
+                }
             }
             .navigationTitle("Torneo con inscripción")
             .appInlineNavigationBarTitleDisplayMode()
@@ -113,6 +127,9 @@ struct SdaNewRegistrationTournamentSheet: View {
             if format == .leaguePlacement {
                 plan.totalTimeMinutes = totalMinutes
                 plan.placementRounds = placementRounds
+            }
+            if format == .pilotaRotation {
+                plan.pilotaConfig = pilotaConfig
             }
             let record = try TournamentRecord(plan: plan, learningSituationId: nil, classId: classId, tabId: nil)
             let saved = try await bridge.saveTournament(record)

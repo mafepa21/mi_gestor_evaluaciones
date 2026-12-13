@@ -343,8 +343,13 @@ extension BracketTreeLayout {
 
     /// Árbol del torneo, o `nil` si el formato no tiene cuadro o el calendario no cuadra con él.
     static func make(plan: TournamentPlan) -> BracketTreeLayout? {
-        guard plan.format.includesKnockoutPhase, !plan.savedSchedule.isEmpty else { return nil }
-        let isPlacement = plan.format == .leaguePlacement
+        guard plan.hasKnockoutPhase, !plan.savedSchedule.isEmpty else { return nil }
+        let isPilotaPlacement: Bool = {
+            guard plan.format == .pilotaRotation,
+                  case .placementBracket = plan.resolvedPilotaConfig.finalPhase else { return false }
+            return true
+        }()
+        let isPlacement = plan.format == .leaguePlacement || isPilotaPlacement
         let saved = KnockoutBracketResolver.allMatches(in: plan.savedSchedule)
         guard !saved.isEmpty else { return nil }
 
@@ -353,7 +358,14 @@ extension BracketTreeLayout {
         var columnTitles: [Int: (title: String, subtitle: String?)] = [:]
 
         if isPlacement {
-            let bracket = plan.placementBracket
+            let bracket: PlacementBracket
+            if isPilotaPlacement, case .placementBracket(let maxRounds) = plan.resolvedPilotaConfig.finalPhase {
+                let absent = Set(plan.resolvedPilotaConfig.absentTeamNames)
+                let activeCount = plan.teams.filter { !absent.contains($0.name) }.count
+                bracket = PlacementBracket(teamCount: activeCount, maxRounds: maxRounds)
+            } else {
+                bracket = plan.placementBracket
+            }
             let numbers = PlacementResolver.matchNumbers(bracket.batches(venueCount: plan.venueCount))
             guard numbers.count == saved.count, numbers.count == bracket.matches.count else { return nil }
             func ref(_ slot: PlacementSlot) -> Ref {
@@ -435,6 +447,7 @@ extension BracketTreeLayout {
         let isOpen: Bool
         switch plan.format {
         case .leaguePlacement: isOpen = plan.placementLeagueIsClosed
+        case .pilotaRotation: isOpen = plan.pilotaLeagueIsClosed
         case .groupStageKnockout: isOpen = plan.groupStageIsComplete
         default: isOpen = true
         }
@@ -442,7 +455,9 @@ extension BracketTreeLayout {
         let slotByID = Dictionary(plan.slots.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let teamIDByName = Dictionary(plan.teams.map { ($0.name, $0.id) }, uniquingKeysWith: { first, _ in first })
         let teamNames = Set(plan.teamNames)
-        let ranking = plan.placementStandings.map(\.teamName)
+        let ranking = plan.format == .pilotaRotation
+            ? plan.pilotaStandings.map(\.teamName)
+            : plan.placementStandings.map(\.teamName)
         let rounds = Array(Set(drafts.map(\.round))).sorted()
         let firstRound = rounds.first ?? 1
         let roundByNumber = Dictionary(drafts.map { ($0.number, $0.round) }, uniquingKeysWith: { first, _ in first })

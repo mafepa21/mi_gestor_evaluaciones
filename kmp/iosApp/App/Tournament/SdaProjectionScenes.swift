@@ -359,6 +359,14 @@ private struct ProjectionMatchCard: View {
             .minimumScaleFactor(0.6)
             row(match.home, score: match.homeScore, isWinner: match.winner == .home, isLoser: match.winner == .away)
             row(match.away, score: match.awayScore, isWinner: match.winner == .away, isLoser: match.winner == .home)
+            if let officialText = match.officialText {
+                Text(officialText)
+                    .font(metrics.font(1.6 * max(scale, 0.85), .semibold))
+                    .foregroundStyle(ProjectionPalette.accent)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .padding(.top, metrics.length(0.2))
+            }
             if let destination = match.destination {
                 Text(destination)
                     .font(metrics.font(1.5 * max(scale, 0.85), .medium))
@@ -395,6 +403,7 @@ private struct ProjectionMatchCard: View {
         parts.append(ProjectionStrings.versus)
         parts.append(match.away)
         if let score = match.awayScore { parts.append("\(score)") }
+        if let officialText = match.officialText { parts.append(officialText) }
         return parts.joined(separator: " ")
     }
 }
@@ -419,6 +428,13 @@ private struct ProjectionMatchList: View {
                                 .foregroundStyle(ProjectionPalette.accent)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
+                            if let officialText = match.officialText {
+                                Text(officialText)
+                                    .font(metrics.font(size * 0.48, .medium))
+                                    .foregroundStyle(ProjectionPalette.muted)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.6)
+                            }
                             (Text(match.home).font(metrics.font(size))
                                 + Text("  \(ProjectionStrings.versus)  ").font(metrics.font(size * 0.7, .regular)).foregroundColor(ProjectionPalette.muted)
                                 + Text(match.away).font(metrics.font(size)))

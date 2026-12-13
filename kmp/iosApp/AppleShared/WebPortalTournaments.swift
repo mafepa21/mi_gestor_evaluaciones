@@ -120,6 +120,7 @@ enum WebPortalTournaments {
         case .groupStageKnockout: return "grupos_eliminatoria"
         case .rotation: return "rotaciones"
         case .leaguePlacement: return "liguilla_puestos"
+        case .pilotaRotation: return "pilota_homes_bons"
         }
     }
 
@@ -370,6 +371,22 @@ enum WebPortalTournaments {
                 ]
             }
 
+        case .pilotaRotation:
+            let rows = plan.pilotaStandings.prefix(maxTeams).enumerated().map { offset, row -> [String: Any] in
+                [
+                    "posicion": offset + 1,
+                    "equipo": labels.label(name: row.teamName),
+                    "esMio": isMyTeam(row.teamName),
+                    "jugados": row.played,
+                    "ganados": row.wins,
+                    "empatados": row.draws,
+                    "perdidos": row.losses,
+                    "puntos": row.totalPoints,
+                    "diferencia": row.pointDifference,
+                ]
+            }
+            return rows.isEmpty ? [] : [["titulo": "Clasificación", "filas": rows]]
+
         default:
             let rows = plan.leagueStandings.prefix(maxTeams).enumerated().map { offset, row -> [String: Any] in
                 [
@@ -417,23 +434,33 @@ enum WebPortalTournaments {
                 let score = ScheduleAnalytics.result(for: slot, tournament: plan)
                 let home = labels.label(name: slot.match.homeTeam)
                 let away = labels.label(name: slot.match.awayTeam)
-                let mine = isMyTeam(slot.match.homeTeam) || isMyTeam(slot.match.awayTeam)
+                let isOfficialMine = slot.officialTeam.map(isMyTeam) ?? false
+                let mine = isMyTeam(slot.match.homeTeam) || isMyTeam(slot.match.awayTeam) || isOfficialMine
                 var dict: [String: Any] = [
                     "pista": slot.venueNumber,
                     "local": home,
                     "visitante": away,
                     "esMio": mine,
                 ]
+                if let official = slot.officialTeam {
+                    dict["arbitro"] = labels.label(name: official)
+                    dict["rolArbitro"] = clip(plan.officialRoleLabel, 32)
+                    if isOfficialMine { dict["soyArbitro"] = true }
+                }
                 if let score {
                     dict["marcadorLocal"] = score.homeScore
                     dict["marcadorVisitante"] = score.awayScore
                 } else if mine, nextMatch == nil {
-                    nextMatch = [
+                    var next: [String: Any] = [
                         "ronda": "Ronda \(round.number)",
                         "pista": slot.venueNumber,
                         "local": home,
                         "visitante": away,
                     ]
+                    if isOfficialMine {
+                        next["rol"] = clip(plan.officialRoleLabel, 32)
+                    }
+                    nextMatch = next
                 }
                 return dict
             }.sorted { ($0["pista"] as? Int ?? 0) < ($1["pista"] as? Int ?? 0) }
@@ -445,9 +472,12 @@ enum WebPortalTournaments {
                 "partidos": matches,
             ]
             if plan.format != .groupStageKnockout {
-                let playing = Set(round.matches.flatMap { [$0.homeTeam, $0.awayTeam] })
+                var active = Set(round.matches.flatMap { [$0.homeTeam, $0.awayTeam] })
+                for match in round.matches {
+                    if let official = match.officialTeam { active.insert(official) }
+                }
                 let resting = plan.teams.enumerated()
-                    .filter { !playing.contains($0.element.name) }
+                    .filter { !active.contains($0.element.name) }
                     .map { labels.label(number: $0.offset + 1) }
                 if !resting.isEmpty { entry["descansan"] = resting }
             }

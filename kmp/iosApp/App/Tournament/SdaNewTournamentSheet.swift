@@ -36,6 +36,7 @@ struct SdaNewTournamentSheet: View {
     @State private var requestedQualified = 2
     @State private var totalMinutes = 60
     @State private var placementRounds: Int?
+    @State private var pilotaConfig = PilotaTournamentConfig.defaultConfig()
     @State private var sessionMinutes: Int?
     @State private var isSaving = false
     @State private var errorMessage: String?
@@ -123,6 +124,17 @@ struct SdaNewTournamentSheet: View {
                 )
             )?.fits == true
         }
+        if format == .pilotaRotation {
+            return PilotaPlanner.calculate(
+                PilotaPlanInput(
+                    teamCount: selectedTeams.count,
+                    venueCount: venueCount,
+                    matchMinutes: matchMinutes,
+                    transitionMinutes: transitionMinutes,
+                    config: pilotaConfig
+                )
+            )?.fits == true
+        }
         return selectedTeams.count >= 2 && estimate != nil
     }
 
@@ -145,6 +157,14 @@ struct SdaNewTournamentSheet: View {
                         venueCount: $venueCount,
                         transitionMinutes: $transitionMinutes,
                         placementRounds: $placementRounds
+                    )
+                } else if format == .pilotaRotation {
+                    SdaPilotaPlanSections(
+                        fixedTeamCount: selectedTeams.count,
+                        venueCount: $venueCount,
+                        matchMinutes: $matchMinutes,
+                        transitionMinutes: $transitionMinutes,
+                        config: $pilotaConfig
                     )
                 } else {
                     settingsSection
@@ -220,6 +240,10 @@ struct SdaNewTournamentSheet: View {
                     format = option
                     // Esta modalidad está pensada para muchas pistas a la vez.
                     if option == .leaguePlacement, venueCount == 2 { venueCount = 8 }
+                    if option == .pilotaRotation {
+                        venueCount = PilotaTournamentConfig.defaultVenueCount(for: max(selectedTeams.count, 3))
+                        pilotaConfig = PilotaTournamentConfig.defaultConfig(for: max(selectedTeams.count, 3))
+                    }
                 } label: {
                     HStack(spacing: 12) {
                         Image(systemName: option.symbolName)
@@ -523,6 +547,9 @@ struct SdaNewTournamentSheet: View {
                 plan.totalTimeMinutes = totalMinutes
                 plan.placementRounds = placementRounds
             }
+            if plan.format == .pilotaRotation {
+                plan.pilotaConfig = pilotaConfig
+            }
             plan.persistSchedule(try plan.generatedRounds())
             let tabIds = Set(chosen.map(\.tabId))
             let record = try TournamentRecord(
@@ -547,6 +574,9 @@ struct SdaMatchScoreSheet: View {
     let home: String
     let away: String
     let venue: Int
+    let courtTitle: String?
+    let officialText: String?
+    let scoreStep: Int
     let requiresWinner: Bool
     let hasResult: Bool
     let onSave: (Int, Int) -> Void
@@ -560,6 +590,9 @@ struct SdaMatchScoreSheet: View {
         home: String,
         away: String,
         venue: Int,
+        courtTitle: String? = nil,
+        officialText: String? = nil,
+        scoreStep: Int = 1,
         requiresWinner: Bool,
         initialScore: ScheduleMatchScore?,
         onSave: @escaping (Int, Int) -> Void,
@@ -568,6 +601,9 @@ struct SdaMatchScoreSheet: View {
         self.home = home
         self.away = away
         self.venue = venue
+        self.courtTitle = courtTitle
+        self.officialText = officialText
+        self.scoreStep = max(1, scoreStep)
         self.requiresWinner = requiresWinner
         self.hasResult = initialScore != nil
         self.onSave = onSave
@@ -584,10 +620,14 @@ struct SdaMatchScoreSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    SdaStepperRow(title: home, value: $homeScore, range: 0...99, unit: "puntos")
-                    SdaStepperRow(title: away, value: $awayScore, range: 0...99, unit: "puntos")
+                    SdaStepperRow(title: home, value: $homeScore, range: 0...999, unit: "puntos", step: scoreStep)
+                    SdaStepperRow(title: away, value: $awayScore, range: 0...999, unit: "puntos", step: scoreStep)
                 } header: {
-                    Text("Pista \(venue)")
+                    Text(courtTitle ?? "Pista \(venue)")
+                } footer: {
+                    if let officialText {
+                        Text(officialText)
+                    }
                 }
                 if isInvalidDraw {
                     Section {

@@ -26,6 +26,24 @@ enum TournamentPlanEstimator {
     ) -> TournamentPlanEstimate? {
         guard teamCount >= 2, venueCount >= 1 else { return nil }
 
+        if format == .pilotaRotation {
+            let config = PilotaTournamentConfig.defaultConfig(for: teamCount)
+            guard let calc = PilotaPlanner.calculate(
+                PilotaPlanInput(
+                    teamCount: teamCount,
+                    venueCount: venueCount,
+                    matchMinutes: matchDurationMinutes,
+                    transitionMinutes: transitionMinutes,
+                    config: config
+                )
+            ), calc.fits else { return nil }
+            return TournamentPlanEstimate(
+                roundCount: calc.totalRounds,
+                matchCount: calc.leagueMatches + calc.finalMatches,
+                estimatedDurationMinutes: calc.neededMinutes
+            )
+        }
+
         let roundDuration = max(1, matchDurationMinutes + transitionMinutes)
         let teamNames = TournamentPlan.defaultTeamNames(count: teamCount)
         let resolvedGroupCount = format == .groupStageKnockout ? max(1, groupCount) : nil

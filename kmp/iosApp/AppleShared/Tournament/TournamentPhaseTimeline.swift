@@ -60,7 +60,7 @@ struct TournamentPhaseTimeline: Equatable, Sendable {
     static func make(plan: TournamentPlan) -> TournamentPhaseTimeline {
         let slots = plan.slots
         let done = ScheduleAnalytics.completedMatchIDs(tournament: plan, slots: slots)
-        let hasBracket = plan.format.includesKnockoutPhase
+        let hasBracket = plan.hasKnockoutPhase
 
         // Partidos de liguilla / grupos / liga y partidos del cuadro.
         let leagueRounds = plan.savedSchedule.filter { !(hasBracket && ($0.stage == .knockout || plan.format == .knockout)) }
@@ -70,7 +70,8 @@ struct TournamentPhaseTimeline: Equatable, Sendable {
         let leaguePlayed = leagueIDs.filter(done.contains).count
         var leagueTotal = leagueIDs.count
         // Liguilla cerrada a mano: los partidos que no se jugaron ya no cuentan.
-        let closedEarly = plan.format == .leaguePlacement && plan.leagueClosedEarly == true
+        let closedEarly = (plan.format == .leaguePlacement || (plan.format == .pilotaRotation && hasBracket))
+            && plan.leagueClosedEarly == true
         if closedEarly { leagueTotal = leaguePlayed }
         let bracketPlayed = bracketIDs.filter(done.contains).count
         let bracketTotal = bracketIDs.count
@@ -78,6 +79,7 @@ struct TournamentPhaseTimeline: Equatable, Sendable {
         let leagueDone: Bool
         switch plan.format {
         case .leaguePlacement: leagueDone = leagueTotal > 0 && plan.placementLeagueIsClosed
+        case .pilotaRotation: leagueDone = leagueTotal > 0 && (hasBracket ? plan.pilotaLeagueIsClosed : leaguePlayed == leagueTotal)
         case .groupStageKnockout: leagueDone = leagueTotal > 0 && plan.groupStageIsComplete
         default: leagueDone = leagueTotal > 0 && leaguePlayed == leagueTotal
         }
@@ -110,6 +112,7 @@ struct TournamentPhaseTimeline: Equatable, Sendable {
         switch plan.format {
         case .groupStageKnockout: leagueTitle = "Fase 1 · Grupos"
         case .leaguePlacement: leagueTitle = "Fase 1 · Liguilla"
+        case .pilotaRotation: leagueTitle = hasBracket ? "Fase 1 · Liguilla" : "Liguilla"
         case .rotation: leagueTitle = "Rotaciones"
         default: leagueTitle = "Liga"
         }
@@ -132,7 +135,7 @@ struct TournamentPhaseTimeline: Equatable, Sendable {
                 leagueDetail = "Terminada · \(matchesText(leagueTotal))"
             } else if leaguePlayed == 0 {
                 leagueDetail = "Sin empezar · \(matchesText(leagueTotal))"
-            } else if let info = roundInfo(leagueRounds), hasBracket || plan.format == .roundRobin || plan.format == .rotation {
+            } else if let info = roundInfo(leagueRounds), hasBracket || plan.format == .roundRobin || plan.format == .rotation || plan.format == .pilotaRotation {
                 leagueDetail = "Ronda \(info.current) de \(info.count) · \(leaguePlayed) de \(leagueTotal)"
             } else {
                 leagueDetail = "\(leaguePlayed) de \(leagueTotal)"

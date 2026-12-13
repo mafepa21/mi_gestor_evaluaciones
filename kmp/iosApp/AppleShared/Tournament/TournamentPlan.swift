@@ -6,6 +6,7 @@ enum TournamentFormat: String, CaseIterable, Codable, Identifiable, Sendable {
     case groupStageKnockout
     case rotation
     case leaguePlacement
+    case pilotaRotation
 
     var id: String { rawValue }
 
@@ -21,6 +22,8 @@ enum TournamentFormat: String, CaseIterable, Codable, Identifiable, Sendable {
             "Rotaciones"
         case .leaguePlacement:
             "Liguilla + puestos"
+        case .pilotaRotation:
+            "Pilota Valenciana · Homes bons"
         }
     }
 
@@ -36,6 +39,8 @@ enum TournamentFormat: String, CaseIterable, Codable, Identifiable, Sendable {
             "Rondas rápidas para repartir equipos y pistas."
         case .leaguePlacement:
             "Liguilla con tiempo fijo y un cuadro donde nadie queda eliminado: se juega por cada puesto."
+        case .pilotaRotation:
+            "Partidos simultáneos con asignación automática de «homes bons» (árbitros) en cada pista."
         }
     }
 
@@ -127,6 +132,8 @@ struct TournamentPlan: Identifiable, Equatable, Codable, Sendable {
     var teamsEditedManually: Bool?
     /// Notas del docente durante el torneo (conflictos, observaciones). `nil` si no hay.
     var notes: [TournamentNote]?
+    /// Configuración específica de Pilota Valenciana · Homes bons. `nil` en otros formatos.
+    var pilotaConfig: PilotaTournamentConfig?
 
     init(
         id: UUID = UUID(),
@@ -191,6 +198,14 @@ struct TournamentPlan: Identifiable, Equatable, Codable, Sendable {
 
     var roundDurationMinutes: Int {
         matchDurationMinutes + transitionMinutes
+    }
+
+    /// `true` cuando este plan concreto tiene una fase de cuadro (eliminatoria o puestos).
+    var hasKnockoutPhase: Bool {
+        if format == .pilotaRotation {
+            return (pilotaConfig?.finalPhase ?? .none) != .none
+        }
+        return format.includesKnockoutPhase
     }
 
     static func defaultTeamNames(count: Int) -> [String] {

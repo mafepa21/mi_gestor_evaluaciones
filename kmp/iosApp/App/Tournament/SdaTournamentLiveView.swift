@@ -19,11 +19,19 @@ struct SdaTournamentLiveView: View {
     @State private var showNamesOnProjection = false
     /// Para evaluar con rúbrica al tocar un equipo (solo iPad/iPhone).
     private let bridge: KmpBridge?
+    private let students: [(id: String, name: String)]
+    private let firstNames: [String: String]
     @State private var rubricTarget: SdaRubricTeamTarget?
     /// Nota de partido abierta (conflicto u otra).
     @State private var noteTarget: SdaNoteTarget?
     /// Rúbrica (evaluación) elegida: se recuerda mientras dure el modo directo.
     @State private var rubricEvaluationId: Int64?
+    /// Hoja de ajustes rápidos en directo.
+    @State private var showingEditConfig = false
+    /// Hoja de ausencias rápidas en directo.
+    @State private var showingAbsences = false
+    /// Marcador efímero de quinzes (0=Net, 1=15, 2=30, 3=Val) por partido en Pilota Valenciana.
+    @State private var liveQuinzes: [UUID: (home: Int, away: Int)] = [:]
 
     @State private var roundIndex: Int
     @State private var timerEnd: Date?
@@ -36,10 +44,12 @@ struct SdaTournamentLiveView: View {
     @ScaledMetric(relativeTo: .body) private var tapSize: CGFloat = 44
 
     /// `bridge` da el enlace con el Mac para la proyección; sin él (o en macOS) no se publica nada.
-    init(store: SdaTournamentStore, bridge: KmpBridge? = nil, onExit: (() -> Void)? = nil) {
+    init(store: SdaTournamentStore, bridge: KmpBridge? = nil, students: [(id: String, name: String)] = [], firstNames: [String: String] = [:], onExit: (() -> Void)? = nil) {
         self.store = store
         self.onExit = onExit
         self.bridge = bridge
+        self.students = students
+        self.firstNames = firstNames
         #if os(iOS)
         _publisher = StateObject(wrappedValue: TournamentLivePublisher(bridge: bridge))
         #endif
@@ -83,10 +93,22 @@ struct SdaTournamentLiveView: View {
 
     private var restingTeams: [String] {
         guard currentRound?.stage == .league
-            || (plan.format == .leaguePlacement && currentRound?.stage == .groupStage)
+            || ((plan.format == .leaguePlacement || plan.format == .pilotaRotation) && currentRound?.stage == .groupStage)
         else { return [] }
-        let playing = Set(roundSlots.flatMap { [$0.match.homeTeam, $0.match.awayTeam] })
-        return plan.teamNames.filter { !playing.contains($0) }
+        var active = Set(roundSlots.flatMap { [$0.match.homeTeam, $0.match.awayTeam] })
+        for slot in roundSlots {
+            if let official = slot.officialTeam { active.insert(official) }
+        }
+        let absent = plan.format == .pilotaRotation ? Set(plan.resolvedPilotaConfig.absentTeamNames) : []
+        return plan.teamNames.filter { !active.contains($0) && !absent.contains($0) }
+    }
+
+    private var liveScoreStep: Int {
+        plan.format == .pilotaRotation ? plan.resolvedPilotaConfig.scoringMode.step : 1
+    }
+
+    private var showsLiveQuinzes: Bool {
+        plan.format == .pilotaRotation && plan.resolvedPilotaConfig.scoringMode.tracksQuinzes
     }
 
     private static func firstPendingRoundIndex(_ plan: TournamentPlan) -> Int {
@@ -143,6 +165,25 @@ struct SdaTournamentLiveView: View {
                     .accessibilityHint("Sale del modo directo y guarda los cambios.")
                 }
             }
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Button {
+                        showingEditConfig = true
+                    } label: {
+                        Label("Configurar torneo…", systemImage: "slider.horizontal.3")
+                    }
+                    if !students.isEmpty {
+                        Button {
+                            showingAbsences = true
+                        } label: {
+                            Label("¿Falta alguien hoy?…", systemImage: "person.fill.questionmark")
+                        }
+                    }
+                } label: {
+                    Label("Ajustes", systemImage: "slider.horizontal.3")
+                }
+                .accessibilityLabel("Ajustes del torneo")
+            }
             #if os(iOS)
             if publisher.connection != .notPaired {
                 ToolbarItemGroup(placement: .primaryAction) {
@@ -151,6 +192,12 @@ struct SdaTournamentLiveView: View {
                 }
             }
             #endif
+        }
+        .sheet(isPresented: $showingEditConfig) {
+            SdaTournamentEditConfigSheet(store: store)
+        }
+        .sheet(isPresented: $showingAbsences) {
+            SdaTournamentAbsenceSheet(store: store, students: students, firstNames: firstNames)
         }
         .sensoryFeedback(.warning, trigger: timeIsUp)
         .sheet(item: $noteTarget) { target in
@@ -220,7 +267,8 @@ struct SdaTournamentLiveView: View {
     }
 
     private var showsCloseLeague: Bool {
-        plan.format == .leaguePlacement && currentRound?.stage == .groupStage && !plan.placementLeagueIsClosed
+        (plan.format == .leaguePlacement && currentRound?.stage == .groupStage && !plan.placementLeagueIsClosed)
+            || (plan.format == .pilotaRotation && plan.hasKnockoutPhase && currentRound?.stage == .groupStage && !plan.pilotaLeagueIsClosed)
     }
 
     @ViewBuilder
@@ -349,7 +397,7 @@ struct SdaTournamentLiveView: View {
                 Text("Automático").tag(TournamentLiveScene.auto)
                 Text("Pistas").tag(TournamentLiveScene.courts)
                 Text("Clasificación").tag(TournamentLiveScene.standings)
-                if plan.format.includesKnockoutPhase {
+                if plan.hasKnockoutPhase {
                     Text("Cuadro").tag(TournamentLiveScene.bracket)
                 }
             }
@@ -528,9 +576,10 @@ struct SdaTournamentLiveView: View {
         let canScore = plan.canScore(slot)
         return VStack(spacing: cardInnerSpacing) {
             HStack(spacing: 8) {
-                Text("Pista \(slot.venueNumber)")
+                Text(plan.courtTitle(for: slot.venueNumber))
                     .font(.headline)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 if bridge != nil {
                     noteButton(slot, teams: [names.home, names.away])
                 }
@@ -554,10 +603,134 @@ struct SdaTournamentLiveView: View {
             .frame(height: cardHeaderHeight)
             side(slot, name: names.home, score: score?.homeScore, isHome: true, enabled: canScore, height: rowHeight)
             side(slot, name: names.away, score: score?.awayScore, isHome: false, enabled: canScore, height: rowHeight)
+            if showsLiveQuinzes, canScore {
+                quinzeStrip(for: slot)
+            }
+            if let official = slot.officialTeam {
+                officialStrip(official, slot: slot)
+            }
         }
         .padding(cardPadding)
         .frame(maxWidth: .infinity)
         .background(IOSAppStyle.cardBackground, in: RoundedRectangle(cornerRadius: IOSAppStyle.cardRadius, style: .continuous))
+    }
+
+    private func quinzeLabel(_ value: Int) -> String {
+        switch value {
+        case 0: return "Net"
+        case 1: return "15"
+        case 2: return "30"
+        default: return "Val"
+        }
+    }
+
+    private func quinzeStrip(for slot: ScheduledMatchSlot) -> some View {
+        let q = liveQuinzes[slot.id] ?? (0, 0)
+        return HStack(spacing: 8) {
+            Button {
+                incrementQuinze(for: slot, isHome: true)
+            } label: {
+                Text("+15 · \(quinzeLabel(q.home))")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+
+            Text("Quinzes")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            Button {
+                incrementQuinze(for: slot, isHome: false)
+            } label: {
+                Text("\(quinzeLabel(q.away)) · +15")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .frame(maxWidth: .infinity, minHeight: 32)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+        }
+        .padding(.top, 2)
+    }
+
+    private func incrementQuinze(for slot: ScheduledMatchSlot, isHome: Bool) {
+        var q = liveQuinzes[slot.id] ?? (0, 0)
+        if isHome {
+            if q.home >= 3 {
+                liveQuinzes[slot.id] = (0, 0)
+                adjust(slot, name: slot.match.homeTeam, isHome: true, by: liveScoreStep)
+            } else {
+                q.home += 1
+                liveQuinzes[slot.id] = q
+            }
+        } else {
+            if q.away >= 3 {
+                liveQuinzes[slot.id] = (0, 0)
+                adjust(slot, name: slot.match.awayTeam, isHome: false, by: liveScoreStep)
+            } else {
+                q.away += 1
+                liveQuinzes[slot.id] = q
+            }
+        }
+    }
+
+    private func officialStrip(_ official: String, slot: ScheduledMatchSlot) -> some View {
+        let officialTeam = rubricTeam(named: official)
+        let eligible = PilotaReconfigurator.eligibleOfficials(in: plan, matchID: slot.id)
+        return Menu {
+            if let officialTeam {
+                Button {
+                    rubricTarget = rubricTarget(officialTeam, slot: slot)
+                } label: {
+                    Label("Evaluar \(plan.officialRoleLabel) con rúbrica", systemImage: "checklist")
+                }
+            }
+            if !eligible.isEmpty {
+                Menu("Cambiar \(plan.officialRoleLabel)") {
+                    ForEach(eligible, id: \.self) { candidate in
+                        Button {
+                            store.mutate { _ = PilotaReconfigurator.swapOfficial(in: &$0, matchID: slot.id, newOfficial: candidate) }
+                        } label: {
+                            if candidate == official {
+                                Label(candidate, systemImage: "checkmark")
+                            } else {
+                                Text(candidate)
+                            }
+                        }
+                    }
+                }
+            }
+            if bridge != nil {
+                Button {
+                    noteTarget = SdaNoteTarget(
+                        subject: .match,
+                        roundNumber: slot.roundNumber,
+                        venueNumber: slot.venueNumber,
+                        teams: [official]
+                    )
+                } label: {
+                    Label("Añadir nota sobre \(official)", systemImage: "square.and.pencil")
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "person.badge.shield.checkmark")
+                    .font(.caption.weight(.semibold))
+                Text("\(plan.officialRoleLabel): \(official)")
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                Image(systemName: "ellipsis.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .foregroundStyle(.orange)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private func unavailableText(for slot: ScheduledMatchSlot) -> String {
@@ -577,7 +750,7 @@ struct SdaTournamentLiveView: View {
         return HStack(spacing: 8) {
             teamName(name, team: team, slot: slot, height: height)
             ScoreStepButton(kind: .minus, diameter: button) {
-                adjust(slot, name: name, isHome: isHome, by: -1)
+                adjust(slot, name: name, isHome: isHome, by: -liveScoreStep)
             }
             .disabled(!enabled || (score ?? 0) == 0)
             Text(score.map(String.init) ?? "–")
@@ -587,7 +760,7 @@ struct SdaTournamentLiveView: View {
                 .foregroundStyle(score == nil ? Color.secondary : Color.primary)
                 .frame(minWidth: height * 1.2)
             ScoreStepButton(kind: .plus, diameter: button) {
-                adjust(slot, name: name, isHome: isHome, by: 1)
+                adjust(slot, name: name, isHome: isHome, by: liveScoreStep)
             }
             .disabled(!enabled)
         }
@@ -604,8 +777,8 @@ struct SdaTournamentLiveView: View {
         .accessibilityAdjustableAction { direction in
             guard enabled else { return }
             switch direction {
-            case .increment: adjust(slot, name: name, isHome: isHome, by: 1)
-            case .decrement: adjust(slot, name: name, isHome: isHome, by: -1)
+            case .increment: adjust(slot, name: name, isHome: isHome, by: liveScoreStep)
+            case .decrement: adjust(slot, name: name, isHome: isHome, by: -liveScoreStep)
             @unknown default: break
             }
         }

@@ -589,6 +589,15 @@ extension TournamentPlan {
         if format == .leaguePlacement {
             return try PlacementScheduleGenerator.generate(teamNames: teamNames, input: placementInput)
         }
+        if format == .pilotaRotation {
+            return try PilotaScheduleGenerator.generate(
+                teamNames: teamNames,
+                venueCount: venueCount,
+                matchMinutes: matchDurationMinutes,
+                transitionMinutes: transitionMinutes,
+                config: resolvedPilotaConfig
+            )
+        }
         return try TournamentScheduleGenerator.generate(
             format: format,
             teamNames: teamNames,
@@ -706,7 +715,9 @@ extension TournamentPlan {
 
     /// Cierra la liguilla aunque queden partidos: esos no cuentan y se abre el cuadro.
     mutating func closeLeagueEarly() {
-        guard format == .leaguePlacement, !savedResults.isEmpty else { return }
+        guard (format == .leaguePlacement || (format == .pilotaRotation && resolvedPilotaConfig.finalPhase.includesBracket)),
+              !savedResults.isEmpty
+        else { return }
         leagueClosedEarly = true
     }
 

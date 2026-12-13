@@ -22,6 +22,8 @@ struct TournamentPlanConfigSnapshot: Equatable, Codable, Sendable {
     var teamsEditedManually: Bool?
     /// Notas del docente durante el torneo. Se omite si no hay.
     var notes: [TournamentNote]?
+    /// Configuración de Pilota Valenciana · Homes bons. Se omite en otros formatos.
+    var pilotaConfig: PilotaTournamentConfig?
 }
 
 /// Las cinco columnas JSON de `learning_situation_tournaments` más id y nombre.
@@ -73,7 +75,8 @@ extension TournamentPlan {
             placementRounds: placementRounds,
             leagueClosedEarly: leagueClosedEarly,
             teamsEditedManually: teamsEditedManually,
-            notes: notes
+            notes: notes,
+            pilotaConfig: pilotaConfig
         )
     }
 
@@ -139,6 +142,7 @@ extension TournamentPlan {
         self.leagueClosedEarly = config.leagueClosedEarly
         self.teamsEditedManually = config.teamsEditedManually
         self.notes = config.notes
+        self.pilotaConfig = config.pilotaConfig
         self.savedSchedule = try TournamentPlanJSON.decode([ScheduledRound].self, from: columns.scheduleJSON, fallback: [])
         self.savedResults = try TournamentPlanJSON.decode([MatchResult].self, from: columns.resultsJSON, fallback: [])
         self.savedKnockoutResults = try TournamentPlanJSON.decode(

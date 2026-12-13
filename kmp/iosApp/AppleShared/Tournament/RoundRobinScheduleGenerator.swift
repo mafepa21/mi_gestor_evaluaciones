@@ -5,17 +5,47 @@ struct ScheduledMatch: Identifiable, Hashable, Codable {
     let homeTeam: String
     let awayTeam: String
     let venueNumber: Int
+    /// Equipo asignado como árbitro / «home bo» en este partido (opcional; `nil` en formatos sin rol).
+    let officialTeam: String?
 
     init(
         id: UUID = UUID(),
         homeTeam: String,
         awayTeam: String,
-        venueNumber: Int
+        venueNumber: Int,
+        officialTeam: String? = nil
     ) {
         self.id = id
         self.homeTeam = homeTeam
         self.awayTeam = awayTeam
         self.venueNumber = venueNumber
+        self.officialTeam = officialTeam
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id
+        case homeTeam
+        case awayTeam
+        case venueNumber
+        case officialTeam
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        homeTeam = try container.decode(String.self, forKey: .homeTeam)
+        awayTeam = try container.decode(String.self, forKey: .awayTeam)
+        venueNumber = try container.decode(Int.self, forKey: .venueNumber)
+        officialTeam = try container.decodeIfPresent(String.self, forKey: .officialTeam)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(homeTeam, forKey: .homeTeam)
+        try container.encode(awayTeam, forKey: .awayTeam)
+        try container.encode(venueNumber, forKey: .venueNumber)
+        try container.encodeIfPresent(officialTeam, forKey: .officialTeam)
     }
 }
 

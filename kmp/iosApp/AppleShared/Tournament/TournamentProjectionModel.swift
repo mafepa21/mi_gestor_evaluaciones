@@ -95,9 +95,21 @@ struct ProjectionMatch: Identifiable, Equatable, Sendable {
     var caption: String?
     /// «Gana: sigue por 1–4 · Pierde: por 5–8», solo en el cuadro de puestos.
     var destination: String?
+    /// Equipo árbitro / «home bo» anonimizado (o con nombre si `showNames`), opcional.
+    var official: String?
+    /// Etiqueta del rol (p. ej. «Home bo»).
+    var officialLabel: String?
+    /// Nombre personalizado de pista si se configuró.
+    var customVenueTitle: String?
 
-    var venueTitle: String { ProjectionStrings.court(venue) }
+    var venueTitle: String { customVenueTitle ?? ProjectionStrings.court(venue) }
     var isPlayed: Bool { homeScore != nil && awayScore != nil }
+
+    var officialText: String? {
+        guard let official else { return nil }
+        let label = officialLabel ?? PilotaTournamentConfig.defaultRoleLabel
+        return "\(label): \(official)"
+    }
 
     var winner: ProjectionSide? {
         guard let homeScore, let awayScore, homeScore != awayScore else { return nil }
@@ -108,7 +120,7 @@ struct ProjectionMatch: Identifiable, Equatable, Sendable {
     var markerText: String { "\(home) · \(venueTitle)" }
 
     var texts: [String] {
-        [venueTitle, home, away, caption, destination].compactMap { $0 }
+        [venueTitle, home, away, caption, destination, officialText].compactMap { $0 }
     }
 }
 
@@ -417,7 +429,7 @@ struct TournamentProjectionModel: Equatable, Sendable {
         let footer = footerPhases(plan: plan, timeline: timeline)
         let slots = plan.slots
         let slotsByID = Dictionary(slots.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let hasBracket = plan.format.includesKnockoutPhase
+        let hasBracket = plan.hasKnockoutPhase
         let layout = BracketTreeLayout.make(plan: plan)
 
         // Liguilla, grupos o liga: rondas con partidos y resultados ya resueltos.
@@ -632,6 +644,10 @@ struct TournamentProjectionModel: Equatable, Sendable {
         let matches: [ProjectionMatch] = round.matches.compactMap { match in
             guard let slot = slotsByID[match.id] else { return nil }
             let score = ScheduleAnalytics.result(for: slot, tournament: plan)
+            let official = slot.officialTeam.map { labels.label(name: $0) }
+            let customVenue = plan.format == .pilotaRotation
+                ? plan.resolvedPilotaConfig.courtNames[slot.venueNumber]?.trimmingCharacters(in: .whitespacesAndNewlines)
+                : nil
             return ProjectionMatch(
                 id: slot.id,
                 venue: slot.venueNumber,
@@ -640,16 +656,23 @@ struct TournamentProjectionModel: Equatable, Sendable {
                 homeScore: score?.homeScore,
                 awayScore: score?.awayScore,
                 caption: nil,
-                destination: nil
+                destination: nil,
+                official: official,
+                officialLabel: official != nil ? plan.officialRoleLabel : nil,
+                customVenueTitle: (customVenue?.isEmpty == false) ? customVenue : nil
             )
         }.sorted { $0.venue < $1.venue }
 
-        // Quién no juega esta ronda (no aplica a los grupos: los demás grupos juegan a la vez).
+        // Quién no juega ni hace de «home bo» esta ronda (no aplica a los grupos: los demás grupos juegan a la vez).
         var resting: String?
         if plan.format != .groupStageKnockout {
-            let playing = Set(round.matches.flatMap { [$0.homeTeam, $0.awayTeam] })
+            var active = Set(round.matches.flatMap { [$0.homeTeam, $0.awayTeam] })
+            for match in round.matches {
+                if let official = match.officialTeam { active.insert(official) }
+            }
+            let absent = plan.format == .pilotaRotation ? Set(plan.resolvedPilotaConfig.absentTeamNames) : []
             let waiting = plan.teams.enumerated()
-                .filter { !playing.contains($0.element.name) }
+                .filter { !active.contains($0.element.name) && !absent.contains($0.element.name) }
                 .map { labels.label(number: $0.offset + 1) }
             resting = ProjectionStrings.resting(waiting)
         }
@@ -889,6 +912,21 @@ struct TournamentProjectionModel: Equatable, Sendable {
                 extraHeader: ProjectionStrings.pointsHeader,
                 tables: tables
             )
+        case .pilotaRotation:
+            let rows = plan.pilotaStandings.enumerated().map { offset, row in
+                ProjectionStandingRow(
+                    position: offset + 1,
+                    team: labels.label(name: row.teamName),
+                    record: record(row.wins, row.draws, row.losses),
+                    extra: ProjectionStrings.points(row.totalPoints)
+                )
+            }
+            return ProjectionStandings(
+                header: ProjectionHeader(kicker: kicker, title: title),
+                recordHeader: ProjectionStrings.recordHeader,
+                extraHeader: ProjectionStrings.pointsHeader,
+                tables: [ProjectionStandingsTable(title: nil, rows: rows)]
+            )
         default:
             let rows = plan.leagueStandings.enumerated().map { offset, row in
                 ProjectionStandingRow(
@@ -919,7 +957,7 @@ struct TournamentProjectionModel: Equatable, Sendable {
             ranking = (plan.placementFinalTable ?? []).map {
                 ProjectionPlace(position: $0.position, team: labels.label(name: $0.teamName))
             }
-        } else if plan.format.includesKnockoutPhase {
+        } else if plan.hasKnockoutPhase {
             ranking = (layout?.leaves ?? [])
                 .filter { $0.isComplete && $0.slotCount == 1 }
                 .compactMap { leaf in
@@ -928,6 +966,10 @@ struct TournamentProjectionModel: Equatable, Sendable {
                     }
                 }
                 .sorted { $0.position < $1.position }
+        } else if plan.format == .pilotaRotation {
+            ranking = plan.pilotaStandings.enumerated().map {
+                ProjectionPlace(position: $0.offset + 1, team: labels.label(name: $0.element.teamName))
+            }
         } else {
             ranking = plan.leagueStandings.enumerated().map {
                 ProjectionPlace(position: $0.offset + 1, team: labels.label(name: $0.element.teamName))

@@ -211,13 +211,13 @@ extension TournamentPlan {
         teams.contains { Self.isStaleAutoTeamName($0.name, studentIDs: $0.studentIDs, firstNames: firstNames) }
     }
 
-    private mutating func renameAutoNamedTeams(previous: [TournamentPlanTeam], firstNames: [String: String]) {
+    mutating func renameAutoNamedTeams(previous: [TournamentPlanTeam], firstNames: [String: String]) {
         let old = Dictionary(uniqueKeysWithValues: previous.map { ($0.id, $0) })
         var used = Set(teams.map { $0.name.lowercased() })
         var renames: [String: String] = [:]
         for index in teams.indices {
             let team = teams[index]
-            guard let was = old[team.id] else { continue }
+            guard let was = old[team.id], !team.studentIDs.isEmpty else { continue }
             let changedAuto = Set(was.studentIDs) != Set(team.studentIDs)
                 && Self.isAutoTeamName(team.name, studentIDs: was.studentIDs, firstNames: firstNames)
             let stale = Self.isStaleAutoTeamName(team.name, studentIDs: team.studentIDs, firstNames: firstNames)
@@ -243,7 +243,13 @@ extension TournamentPlan {
                 id: round.id,
                 number: round.number,
                 matches: round.matches.map {
-                    ScheduledMatch(id: $0.id, homeTeam: n($0.homeTeam), awayTeam: n($0.awayTeam), venueNumber: $0.venueNumber)
+                    ScheduledMatch(
+                        id: $0.id,
+                        homeTeam: n($0.homeTeam),
+                        awayTeam: n($0.awayTeam),
+                        venueNumber: $0.venueNumber,
+                        officialTeam: $0.officialTeam.map(n)
+                    )
                 },
                 stage: round.stage
             )
@@ -255,6 +261,10 @@ extension TournamentPlan {
         savedKnockoutResults = savedKnockoutResults.map {
             KnockoutMatchResult(matchID: $0.matchID, homeTeam: n($0.homeTeam), awayTeam: n($0.awayTeam),
                                 homeScore: $0.homeScore, awayScore: $0.awayScore)
+        }
+        if var cfg = pilotaConfig {
+            cfg.absentTeamNames = cfg.absentTeamNames.map(n)
+            pilotaConfig = cfg
         }
     }
 
@@ -492,6 +502,24 @@ extension TournamentPlan {
                 }
                 parts.append(lines.joined(separator: "\n"))
             }
+        case .pilotaRotation:
+            if !savedResults.isEmpty {
+                var lines = ["", "Clasificación · \(name)"]
+                for (offset, row) in pilotaStandings.enumerated() {
+                    let hbSuffix = row.officiatedCompleted > 0 ? " · \(officialRoleLabel): \(row.officiatedCompleted)" : ""
+                    lines.append("\(offset + 1). \(row.teamName): \(row.totalPoints) pts (\(row.wins)V \(row.draws)E \(row.losses)D · dif. \(row.pointDifference)\(hbSuffix))")
+                }
+                parts.append(lines.joined(separator: "\n"))
+            }
+            if !savedKnockoutResults.isEmpty {
+                parts.append(
+                    TournamentExportFormatter.knockoutResultsText(
+                        tournament: self,
+                        rounds: savedSchedule,
+                        results: savedKnockoutResults
+                    )
+                )
+            }
         case .groupStageKnockout:
             if !savedResults.isEmpty {
                 for group in groupStandings {
@@ -528,6 +556,7 @@ extension TournamentFormat {
         case .groupStageKnockout: return "Liguilla + cruces"
         case .rotation: return "Rotaciones"
         case .leaguePlacement: return "Liguilla + puestos"
+        case .pilotaRotation: return "Pilota · Homes bons"
         }
     }
 
@@ -538,6 +567,7 @@ extension TournamentFormat {
         case .groupStageKnockout: return "Grupos y final"
         case .rotation: return "Rondas rápidas"
         case .leaguePlacement: return "Nadie queda eliminado"
+        case .pilotaRotation: return "Juegan + «homes bons» automáticos"
         }
     }
 
@@ -548,6 +578,7 @@ extension TournamentFormat {
         case .groupStageKnockout: return "square.grid.2x2"
         case .rotation: return "arrow.triangle.2.circlepath"
         case .leaguePlacement: return "list.number"
+        case .pilotaRotation: return "figure.handball"
         }
     }
 }

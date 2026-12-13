@@ -10,6 +10,8 @@ struct ScheduledMatchSlot: Identifiable, Hashable {
 
     var id: UUID { match.id }
 
+    var officialTeam: String? { match.officialTeam }
+
     var teamNames: [String] {
         [match.homeTeam, match.awayTeam]
     }
@@ -74,14 +76,22 @@ enum ScheduleAnalytics {
     ) -> [ScheduledMatchSlot] {
         let roundDuration = TimeInterval(tournament.roundDurationMinutes * 60)
         let matchDuration = TimeInterval(tournament.matchDurationMinutes * 60)
-        // Liguilla + puestos: la clasificación se calcula una vez, no por cada hueco.
-        let placementNames = tournament.format == .leaguePlacement
-            ? PlacementResolver.resolvedNames(
+        // Liguilla + puestos y Pilota con fase final: la clasificación se calcula una vez.
+        let usesSeedResolution = tournament.format == .leaguePlacement
+            || (tournament.format == .pilotaRotation && tournament.hasKnockoutPhase)
+        let placementNames: [UUID: (home: String, away: String)]
+        if usesSeedResolution {
+            let ranking = tournament.format == .pilotaRotation
+                ? tournament.pilotaStandings.map(\.teamName)
+                : tournament.placementStandings.map(\.teamName)
+            placementNames = PlacementResolver.resolvedNames(
                 rounds: rounds,
-                ranking: tournament.placementStandings.map(\.teamName),
+                ranking: ranking,
                 results: tournament.savedKnockoutResults
             )
-            : [:]
+        } else {
+            placementNames = [:]
+        }
 
         return rounds.flatMap { round in
             let startDate = tournament.startDate.addingTimeInterval(
@@ -95,7 +105,8 @@ enum ScheduleAnalytics {
                         id: original.id,
                         homeTeam: names.home,
                         awayTeam: names.away,
-                        venueNumber: original.venueNumber
+                        venueNumber: original.venueNumber,
+                        officialTeam: original.officialTeam
                     )
                 } else {
                     match = resolvedMatch(original, tournament: tournament, rounds: rounds)
@@ -147,7 +158,8 @@ enum ScheduleAnalytics {
                 teamNames: tournament.teamNames,
                 groupCount: tournament.groupCount
             ),
-            venueNumber: match.venueNumber
+            venueNumber: match.venueNumber,
+            officialTeam: match.officialTeam
         )
     }
 
@@ -182,8 +194,8 @@ enum ScheduleAnalytics {
         let resultIDs = Set(results.compactMap(\.matchID))
         let resultPairs = Set(results.map { pair(home: $0.homeTeam, away: $0.awayTeam) })
         let knockoutResultIDs = Set(tournament.savedKnockoutResults.map(\.matchID))
-        // En esta modalidad dos parejas pueden repetir partido: solo vale el id.
-        let matchesByIDOnly = tournament.format == .leaguePlacement
+        // En estas modalidades dos parejas pueden repetir partido: solo vale el id.
+        let matchesByIDOnly = tournament.format == .leaguePlacement || tournament.format == .pilotaRotation
 
         return Set(
             slots.compactMap { slot in
@@ -217,7 +229,7 @@ enum ScheduleAnalytics {
 
         let results = tournament.savedResults
         let result = results.first(where: { $0.matchID == slot.id })
-            ?? (tournament.format == .leaguePlacement ? nil : results.first(where: {
+            ?? ((tournament.format == .leaguePlacement || tournament.format == .pilotaRotation) ? nil : results.first(where: {
                 pair(home: $0.homeTeam, away: $0.awayTeam) == pair(for: slot.match)
             }))
 
@@ -279,7 +291,7 @@ enum ScheduleAnalytics {
         tournament: TournamentPlan,
         rounds: [ScheduledRound]
     ) -> Bool {
-        guard tournament.format.includesKnockoutPhase else { return false }
+        guard tournament.hasKnockoutPhase else { return false }
         if tournament.format == .knockout { return true }
 
         return rounds.first(where: { $0.matches.contains(where: { $0.id == match.id }) })?.stage == .knockout
@@ -290,8 +302,7 @@ enum ScheduleAnalytics {
         tournament: TournamentPlan
     ) -> Bool {
         tournament.format == .knockout || (
-            (tournament.format == .groupStageKnockout || tournament.format == .leaguePlacement)
-                && slot.stage == .knockout
+            tournament.hasKnockoutPhase && slot.stage == .knockout
         )
     }
 }

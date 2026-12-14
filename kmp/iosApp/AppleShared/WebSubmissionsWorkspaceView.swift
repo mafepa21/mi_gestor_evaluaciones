@@ -43,6 +43,7 @@ struct WebSubmissionsWorkspaceView: View {
     @State private var reloadGeneration = 0
     @State private var errorMessage: String?
     @State private var importSummary: String?
+    @State private var importSummaryHasWarning = false
     @State private var importing = false
     @State private var collecting = false
     @State private var revoking = false
@@ -86,9 +87,24 @@ struct WebSubmissionsWorkspaceView: View {
             reminderBanner
 
             if let importSummary {
-                Label(importSummary, systemImage: "checkmark.circle.fill")
-                    .font(.callout.weight(.semibold))
-                    .foregroundStyle(.green)
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: importSummaryHasWarning ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
+                        .foregroundStyle(importSummaryHasWarning ? .orange : .green)
+                    Text(importSummary)
+                        .font(.callout.weight(.semibold))
+                        .foregroundStyle(importSummaryHasWarning ? .orange : .green)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button {
+                        self.importSummary = nil
+                        self.importSummaryHasWarning = false
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Ocultar aviso")
+                }
             }
 
             masterDetailContent
@@ -223,6 +239,9 @@ struct WebSubmissionsWorkspaceView: View {
                         }
                     }
             }
+            #if !os(macOS)
+            .presentationDetents([.large])
+            #endif
         }
         #if os(macOS)
         .sheet(item: $peerTask) { task in
@@ -382,70 +401,100 @@ struct WebSubmissionsWorkspaceView: View {
     }
 
     private var creationControls: some View {
-        HStack(spacing: 12) {
-            if hasInboxTasks {
-                Button {
-                    Task {
-                        await bridge.syncWebSubmissionsParity()
-                        await reload()
-                        await collectFromInbox()
-                        await processDueReminders()
-                    }
-                } label: {
-                    Label(collecting ? "Comprobando…" : "Comprobar", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(.bordered)
-                .disabled(collecting || importing || detailsLoading)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                checkInboxButton
+                portalButton
+                newTaskButton
+                moreActionsMenu
             }
 
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    newTaskButton
+                    moreActionsMenu
+                }
+                HStack(spacing: 8) {
+                    checkInboxButton
+                    portalButton
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var checkInboxButton: some View {
+        if hasInboxTasks {
             Button {
-                showingPortal = true
+                Task {
+                    await bridge.syncWebSubmissionsParity()
+                    await reload()
+                    await collectFromInbox()
+                    await processDueReminders()
+                }
             } label: {
-                Label("Portal del alumnado", systemImage: "person.crop.rectangle.stack")
+                Label(collecting ? "Comprobando…" : "Comprobar", systemImage: "arrow.clockwise")
+                    .lineLimit(1)
             }
             .buttonStyle(.bordered)
-            .disabled(creationClassId == nil || loading)
-
-            Button {
-                if let matchedClass = bridge.classes.first(where: { $0.name == selectedGroupFilter }) {
-                    creationClassId = matchedClass.id
-                } else if creationClassId == nil {
-                    creationClassId = bridge.selectedStudentsClassId ?? bridge.classes.first?.id
-                }
-                publishResult = nil
-                pendingReminderSchedule = nil
-                showingPublish = true
-            } label: {
-                Label("Nueva tarea web", systemImage: "plus.circle.fill")
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(bridge.classes.isEmpty || loading)
-
-            Menu {
-                Button {
-                    showingManualImportPicker = true
-                } label: {
-                    Label("Importar lote manual (.mgsub)…", systemImage: "tray.and.arrow.down")
-                }
-                .disabled(importing || detailsLoading || manifests.isEmpty)
-
-                #if os(macOS)
-                Divider()
-                Button {
-                    selectionMode.toggle()
-                    if !selectionMode { selectedTaskIDs.removeAll() }
-                } label: {
-                    Label(selectionMode ? "Salir de selección" : "Seleccionar tareas", systemImage: "checklist")
-                }
-                .disabled(loading || bulkProcessing)
-                #endif
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 16))
-            }
-            .menuStyle(.borderlessButton)
-            .help("Más opciones")
+            .disabled(collecting || importing || detailsLoading)
         }
+    }
+
+    private var portalButton: some View {
+        Button {
+            showingPortal = true
+        } label: {
+            Label("Portal del alumnado", systemImage: "person.crop.rectangle.stack")
+                .lineLimit(1)
+        }
+        .buttonStyle(.bordered)
+        .disabled(creationClassId == nil || loading)
+    }
+
+    private var newTaskButton: some View {
+        Button {
+            if let matchedClass = bridge.classes.first(where: { $0.name == selectedGroupFilter }) {
+                creationClassId = matchedClass.id
+            } else if creationClassId == nil {
+                creationClassId = bridge.selectedStudentsClassId ?? bridge.classes.first?.id
+            }
+            publishResult = nil
+            pendingReminderSchedule = nil
+            showingPublish = true
+        } label: {
+            Label("Nueva tarea web", systemImage: "plus.circle.fill")
+                .lineLimit(1)
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(bridge.classes.isEmpty || loading)
+    }
+
+    private var moreActionsMenu: some View {
+        Menu {
+            Button {
+                showingManualImportPicker = true
+            } label: {
+                Label("Importar lote manual (.mgsub)…", systemImage: "tray.and.arrow.down")
+            }
+            .disabled(importing || detailsLoading || manifests.isEmpty)
+
+            #if os(macOS)
+            Divider()
+            Button {
+                selectionMode.toggle()
+                if !selectionMode { selectedTaskIDs.removeAll() }
+            } label: {
+                Label(selectionMode ? "Salir de selección" : "Seleccionar tareas", systemImage: "checklist")
+            }
+            .disabled(loading || bulkProcessing)
+            #endif
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.system(size: 16))
+        }
+        .menuStyle(.borderlessButton)
+        .help("Más opciones")
     }
 
     @ViewBuilder
@@ -531,12 +580,21 @@ struct WebSubmissionsWorkspaceView: View {
 
     private var compactFilters: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                statusPicker
-                    .labelsHidden()
-                groupPicker
-                    .labelsHidden()
-                Spacer(minLength: 0)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) {
+                    statusPicker
+                        .labelsHidden()
+                    groupPicker
+                        .labelsHidden()
+                    Spacer(minLength: 0)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    statusPicker
+                        .labelsHidden()
+                    groupPicker
+                        .labelsHidden()
+                }
             }
             searchField
         }
@@ -663,17 +721,15 @@ struct WebSubmissionsWorkspaceView: View {
     @ViewBuilder
     private var selectionBar: some View {
         if selectionMode {
-            HStack(spacing: 12) {
-                Label(
-                    selectedTaskIDs.isEmpty
-                        ? "Selecciona tareas para gestionarlas juntas"
-                        : "\(selectedTaskIDs.count) seleccionada\(selectedTaskIDs.count == 1 ? "" : "s")",
-                    systemImage: "checklist"
-                )
-                .font(.callout.weight(.semibold))
+            let statusLabel = Label(
+                selectedTaskIDs.isEmpty
+                    ? "Selecciona tareas para gestionarlas juntas"
+                    : "\(selectedTaskIDs.count) seleccionada\(selectedTaskIDs.count == 1 ? "" : "s")",
+                systemImage: "checklist"
+            )
+            .font(.callout.weight(.semibold))
 
-                Spacer(minLength: 8)
-
+            let actionButtons = HStack(spacing: 12) {
                 Button("Todas las visibles") {
                     selectedTaskIDs = Set(filteredTasks.map(\.id))
                 }
@@ -717,6 +773,19 @@ struct WebSubmissionsWorkspaceView: View {
                 }
                 .buttonStyle(.borderless)
                 .disabled(bulkProcessing)
+            }
+
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    statusLabel
+                    Spacer(minLength: 8)
+                    actionButtons
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    statusLabel
+                    actionButtons
+                }
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -1070,15 +1139,21 @@ struct WebSubmissionsWorkspaceView: View {
         importing = true
         defer { importing = false }
         let result = await bridge.importWebSubmissions(decisions)
+        importSummaryHasWarning = !result.isFullySuccessful
         importSummary = result.summary
         await reload()
     }
 
-    /// Tareas activas publicadas con buzón en este dispositivo.
+    /// Tareas elegibles para recoger del buzón en este dispositivo:
+    /// activas y caducadas dentro de la ventana de retención del servidor (7 días en `purgar.php`).
     private var inboxTasks: [(task: WebSubmissionTaskInfo, readToken: String)] {
         tasks.compactMap { task in
-            guard task.status == .active,
-                  let token = WebSubmissionInbox.readToken(formInstanceId: task.formInstanceId) else { return nil }
+            guard WebSubmissionInbox.shouldCollectFromInbox(
+                status: task.status,
+                isArchived: task.isArchived,
+                expiresAtEpochMs: task.expiresAtEpochMs
+            ),
+            let token = WebSubmissionInbox.readToken(formInstanceId: task.formInstanceId) else { return nil }
             return (task, token)
         }
     }
@@ -1119,6 +1194,13 @@ struct WebSubmissionsWorkspaceView: View {
                         manifestJSONByFormInstanceId: manifestJSONByFormInstanceId
                     )
                 let reparto = WebSubmissionInboxTriage.triage(vista)
+                if !vista.rejections.isEmpty {
+                    let formCorto = String(task.formInstanceId.prefix(8))
+                    motivos.append(contentsOf: vista.rejections.map(\.reason))
+                    KmpBridge.registroEntregas.error(
+                        "Buzón \(formCorto, privacy: .public): \(vista.rejections.count, privacy: .public) entregas rechazadas (\(vista.rejections.first?.reason ?? "", privacy: .public))"
+                    )
+                }
                 if !reparto.decisions.isEmpty {
                     let resultado = await bridge.importWebSubmissions(reparto.decisions)
                     importadas += resultado.imported
@@ -1135,6 +1217,10 @@ struct WebSubmissionsWorkspaceView: View {
                     readToken: token,
                     entries: recogidas.filter { reparto.deletable.contains($0.submissionId) }.map { ($0.alias, $0.submissionId) }
                 )
+            } catch let inboxError as WebSubmissionInbox.InboxError where inboxError == .unauthorized && task.status == .expired {
+                // El servidor purga los formularios caducados a los 7 días (purgar.php) y
+                // responde 401 cuando ya no existen: no es un error de clave del dispositivo.
+                continue
             } catch {
                 fallo = (error as? LocalizedError)?.errorDescription ?? "No se pudo comprobar el buzón."
             }
@@ -1147,11 +1233,12 @@ struct WebSubmissionsWorkspaceView: View {
         var partes: [String] = []
         if importadas > 0 { partes.append("\(importadas) \(importadas == 1 ? "entrega recibida" : "entregas recibidas") del buzón") }
         if porRevisar > 0 {
-            // Con un motivo concreto (columna sin instrumento, fallo al guardar) se dice
-            // ese; si no, lo más habitual es un alumno que ya no está en el grupo.
+            // Con un motivo concreto (columna sin instrumento, rechazo al validar, fallo al guardar)
+            // se enseña ese; si no, lo más habitual es un alumno que ya no está en el grupo.
             let motivo = motivos.first ?? "revisa que el alumno siga en el grupo"
             partes.append("\(porRevisar) sin importar (siguen en el buzón): \(motivo)")
         }
+        importSummaryHasWarning = porRevisar > 0
         importSummary = partes.joined(separator: " · ")
         if importadas > 0 || !motivos.isEmpty { await reload() }
         return nil
@@ -1258,6 +1345,7 @@ struct WebSubmissionsWorkspaceView: View {
         defer { bulkProcessing = false }
         do {
             try await bridge.archiveWebForms(formInstanceIds: [task.formInstanceId])
+            importSummaryHasWarning = false
             importSummary = "Tarea «\(task.title)» archivada en la bandeja."
             await reload()
         } catch {
@@ -1270,6 +1358,7 @@ struct WebSubmissionsWorkspaceView: View {
         defer { revoking = false }
         do {
             try await bridge.revokeWebForm(formInstanceId: task.formInstanceId)
+            importSummaryHasWarning = false
             importSummary = "Tarea «\(task.title)» revocada en este Mac."
             await reload()
         } catch {
@@ -1284,6 +1373,7 @@ struct WebSubmissionsWorkspaceView: View {
         defer { bulkProcessing = false }
         do {
             try await bridge.restoreArchivedWebForms(formInstanceIds: targets.map(\.formInstanceId))
+            importSummaryHasWarning = false
             importSummary = "\(targets.count) tareas restauradas en la bandeja."
             await reload()
         } catch {
@@ -1393,6 +1483,7 @@ struct WebSubmissionsWorkspaceView: View {
         #elseif canImport(UIKit)
         UIPasteboard.general.string = text
         #endif
+        importSummaryHasWarning = false
         importSummary = "Se han copiado los enlaces de «\(task.title)»."
     }
 

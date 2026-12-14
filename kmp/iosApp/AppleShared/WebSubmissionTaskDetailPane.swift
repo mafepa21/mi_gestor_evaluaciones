@@ -69,79 +69,95 @@ struct WebSubmissionTaskDetailPane: View {
     // MARK: - Cabecera
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Text(task.title)
-                        .font(.title2.weight(.bold))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if task.isPassport {
-                        tag("Pasaporte", color: .indigo)
-                    } else if task.isPeerEvaluation {
-                        tag("Coevaluación", color: .teal)
-                    }
-                }
-                Text("\(task.groupName) · \(task.columnTitle)")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                if task.instrumentOutdated {
-                    Label("Sin instrumento en el Cuaderno: vuelve a publicar", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.orange)
-                        .padding(.top, 4)
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                headerTitleBlock
+                Spacer(minLength: 8)
+                headerActions
             }
 
-            Spacer(minLength: 8)
+            VStack(alignment: .leading, spacing: 12) {
+                headerTitleBlock
+                headerActions
+            }
+        }
+    }
 
+    private var headerTitleBlock: some View {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
+                Text(task.title)
+                    .font(.title2.weight(.bold))
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                 if task.isPassport {
-                    Button {
-                        onOpenPassport()
-                    } label: {
-                        Label("Pasaporte", systemImage: "book.closed")
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(isBusy)
+                    tag("Pasaporte", color: .indigo)
+                } else if task.isPeerEvaluation {
+                    tag("Coevaluación", color: .teal)
                 }
+            }
+            Text("\(task.groupName) · \(task.columnTitle)")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            if task.instrumentOutdated {
+                Label("Sin instrumento en el Cuaderno: vuelve a publicar", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.orange)
+                    .padding(.top, 4)
+            }
+        }
+    }
 
-                #if os(macOS)
-                if task.mode == "peer" {
-                    Button {
-                        onOpenPeer()
-                    } label: {
-                        Label("Coevaluación", systemImage: "person.2")
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(isBusy)
-                }
-                #endif
-
-                statusPill
-
-                Menu {
-                    #if os(macOS)
-                    Button("Abrir carpeta en Finder") { onRevealFolder() }
-                    #endif
-                    Button("Copiar todos los enlaces") { onCopyAllLinks() }
-                    Divider()
-                    if task.isArchived {
-                        Button("Restaurar en la bandeja") { onRestore() }
-                    } else {
-                        Button("Archivar en la bandeja") { onArchive() }
-                    }
-                    if task.status == .active && !task.isArchived {
-                        Divider()
-                        Button("Revocar tarea", role: .destructive) { onRevoke() }
-                    }
+    private var headerActions: some View {
+        HStack(spacing: 8) {
+            if task.isPassport {
+                Button {
+                    onOpenPassport()
                 } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 16))
+                    Label("Pasaporte", systemImage: "book.closed")
+                        .lineLimit(1)
                 }
-                .menuStyle(.borderlessButton)
-                .help("Más acciones")
+                .buttonStyle(.bordered)
                 .disabled(isBusy)
             }
+
+            #if os(macOS)
+            if task.mode == "peer" {
+                Button {
+                    onOpenPeer()
+                } label: {
+                    Label("Coevaluación", systemImage: "person.2")
+                        .lineLimit(1)
+                }
+                .buttonStyle(.bordered)
+                .disabled(isBusy)
+            }
+            #endif
+
+            statusPill
+
+            Menu {
+                #if os(macOS)
+                Button("Abrir carpeta en Finder") { onRevealFolder() }
+                #endif
+                Button("Copiar todos los enlaces") { onCopyAllLinks() }
+                Divider()
+                if task.isArchived {
+                    Button("Restaurar en la bandeja") { onRestore() }
+                } else {
+                    Button("Archivar en la bandeja") { onArchive() }
+                }
+                if task.status == .active && !task.isArchived {
+                    Divider()
+                    Button("Revocar tarea", role: .destructive) { onRevoke() }
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 16))
+            }
+            .menuStyle(.borderlessButton)
+            .help("Más acciones")
+            .disabled(isBusy)
         }
     }
 
@@ -316,59 +332,126 @@ struct WebSubmissionTaskDetailPane: View {
             }
         }
         .padding(16)
+        #if os(macOS)
         .frame(width: 340)
+        #else
+        .frame(minWidth: 280, maxWidth: 360)
+        #endif
     }
 
     // MARK: - Acciones principales
 
+    private var canCollectInbox: Bool {
+        hasInbox && WebSubmissionInbox.shouldCollectFromInbox(
+            status: task.status,
+            isArchived: task.isArchived,
+            expiresAtEpochMs: task.expiresAtEpochMs
+        )
+    }
+
+    private var showsReminderPrimaryAction: Bool {
+        task.status == .active && !task.isArchived && !pendingStudentIds.isEmpty && anyEmailSent
+    }
+
+    private var showsInitialEmailPrimaryAction: Bool {
+        task.status == .active && !task.isArchived && !showsReminderPrimaryAction
+    }
+
     @ViewBuilder
     private var primaryActionsBar: some View {
-        HStack(spacing: 12) {
-            if task.status == .active && !task.isArchived {
-                if !pendingStudentIds.isEmpty && anyEmailSent {
-                    Button {
-                        onSendEmails(.reminder, pendingEligibleIds)
-                    } label: {
-                        Label("Recordar a pendientes (\(pendingStudentIds.count))", systemImage: "bell.badge")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isBusy || isLoadingLinks || links.isEmpty)
+        let hasAnyAction = showsReminderPrimaryAction || showsInitialEmailPrimaryAction || canCollectInbox
+        if hasAnyAction || tracking.lastInboxCheckAtEpochMs != nil {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    primaryActionButton
+                    secondaryEmailButton
+                    collectInboxButton
+                    Spacer(minLength: 8)
+                    lastInboxCheckLabel
+                }
 
-                    Button {
-                        onSendEmails(.initial, nil)
-                    } label: {
-                        Label("Enviar enlaces", systemImage: "envelope")
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        primaryActionButton
+                        secondaryEmailButton
+                        collectInboxButton
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(isBusy || isLoadingLinks || links.isEmpty)
-                } else {
-                    Button {
-                        onSendEmails(.initial, nil)
-                    } label: {
-                        Label("Enviar enlaces (\(links.filter(\.hasEmail).count))", systemImage: "envelope.badge")
+                    lastInboxCheckLabel
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    primaryActionButton
+                    HStack(spacing: 8) {
+                        secondaryEmailButton
+                        collectInboxButton
                     }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(isBusy || isLoadingLinks || links.isEmpty)
+                    lastInboxCheckLabel
                 }
             }
+        }
+    }
 
-            if hasInbox && task.status == .active {
-                Button {
-                    onCollect()
-                } label: {
-                    Label(isCollecting ? "Comprobando…" : "Comprobar ahora", systemImage: "arrow.clockwise")
-                }
-                .buttonStyle(.bordered)
-                .disabled(isCollecting || isBusy)
+    @ViewBuilder
+    private var primaryActionButton: some View {
+        if showsReminderPrimaryAction {
+            Button {
+                onSendEmails(.reminder, pendingEligibleIds)
+            } label: {
+                Label("Recordar a pendientes (\(pendingStudentIds.count))", systemImage: "bell.badge")
+                    .lineLimit(1)
             }
-
-            Spacer(minLength: 0)
-
-            if let lastCheck = tracking.lastInboxCheckAtEpochMs {
-                Text("Comprobado: \(Date(timeIntervalSince1970: Double(lastCheck) / 1000).formatted(date: .omitted, time: .shortened))")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            .buttonStyle(.borderedProminent)
+            .disabled(isBusy || isLoadingLinks || links.isEmpty)
+        } else if showsInitialEmailPrimaryAction {
+            Button {
+                onSendEmails(.initial, nil)
+            } label: {
+                Label("Enviar enlaces (\(links.filter(\.hasEmail).count))", systemImage: "envelope.badge")
+                    .lineLimit(1)
             }
+            .buttonStyle(.borderedProminent)
+            .disabled(isBusy || isLoadingLinks || links.isEmpty)
+        }
+    }
+
+    @ViewBuilder
+    private var secondaryEmailButton: some View {
+        if showsReminderPrimaryAction {
+            Button {
+                onSendEmails(.initial, nil)
+            } label: {
+                Label("Enviar enlaces", systemImage: "envelope")
+                    .lineLimit(1)
+            }
+            .buttonStyle(.bordered)
+            .disabled(isBusy || isLoadingLinks || links.isEmpty)
+        }
+    }
+
+    @ViewBuilder
+    private var collectInboxButton: some View {
+        if canCollectInbox {
+            Button {
+                onCollect()
+            } label: {
+                Label(
+                    isCollecting ? "Comprobando…" : (task.status == .expired ? "Recoger pendientes" : "Comprobar ahora"),
+                    systemImage: "arrow.clockwise"
+                )
+                .lineLimit(1)
+            }
+            .buttonStyle(.bordered)
+            .disabled(isCollecting || isBusy)
+        }
+    }
+
+    @ViewBuilder
+    private var lastInboxCheckLabel: some View {
+        if let lastCheck = tracking.lastInboxCheckAtEpochMs {
+            Text("Comprobado: \(Date(timeIntervalSince1970: Double(lastCheck) / 1000).formatted(date: .omitted, time: .shortened))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
     }
 
@@ -376,20 +459,24 @@ struct WebSubmissionTaskDetailPane: View {
 
     private var rosterSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
-                Text("Seguimiento del alumnado")
-                    .font(.headline)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 12) {
+                    Text("Seguimiento del alumnado")
+                        .font(.headline)
+                        .lineLimit(1)
 
-                Spacer(minLength: 8)
+                    Spacer(minLength: 8)
 
-                Picker("Filtrar alumnado", selection: $studentFilter) {
-                    ForEach(StudentFilter.allCases) { filter in
-                        Text(filter.label).tag(filter)
-                    }
+                    studentFilterPicker
+                        .frame(maxWidth: 340)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 340)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Seguimiento del alumnado")
+                        .font(.headline)
+
+                    studentFilterPicker
+                }
             }
 
             if rows.count > 10 {
@@ -430,7 +517,40 @@ struct WebSubmissionTaskDetailPane: View {
         }
     }
 
+    private var studentFilterPicker: some View {
+        Picker("Filtrar alumnado", selection: $studentFilter) {
+            ForEach(StudentFilter.allCases) { filter in
+                Text(filter.label).tag(filter)
+            }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+
     private func studentRow(_ row: StudentRow) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                studentIdentity(row)
+                Spacer(minLength: 8)
+                studentStatus(row, alignment: .trailing)
+                studentActions(row)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                studentIdentity(row)
+                HStack(spacing: 8) {
+                    studentStatus(row, alignment: .leading)
+                    Spacer(minLength: 8)
+                    studentActions(row)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func studentIdentity(_ row: StudentRow) -> some View {
         HStack(spacing: 12) {
             Image(systemName: row.iconName)
                 .font(.system(size: 16))
@@ -440,75 +560,78 @@ struct WebSubmissionTaskDetailPane: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.name)
                     .font(.callout.weight(.semibold))
+                    .lineLimit(1)
                 Text(row.email ?? "Sin correo en la ficha")
                     .font(.caption)
                     .foregroundStyle(row.hasEmail ? Color.secondary : Color.orange)
                     .lineLimit(1)
             }
+        }
+    }
 
-            Spacer(minLength: 8)
-
-            VStack(alignment: .trailing, spacing: 2) {
-                Text(row.statusTitle)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(row.statusColor)
-                if let detail = row.statusDetail {
-                    Text(detail)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
+    private func studentStatus(_ row: StudentRow, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 2) {
+            Text(row.statusTitle)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(row.statusColor)
+                .lineLimit(1)
+            if let detail = row.statusDetail {
+                Text(detail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
+        }
+    }
 
-            if let link = row.link {
-                HStack(spacing: 6) {
-                    if task.status == .active && !task.isArchived && row.hasEmail {
-                        Button {
-                            onSendEmails(row.sentCount > 0 ? .reminder : .initial, [row.studentId])
-                        } label: {
-                            Image(systemName: row.sentCount > 0 ? "bell" : "envelope")
-                        }
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .help(row.sentCount > 0 ? "Enviar recordatorio por correo" : "Enviar enlace por correo")
-                    }
-
+    @ViewBuilder
+    private func studentActions(_ row: StudentRow) -> some View {
+        if let link = row.link {
+            HStack(spacing: 6) {
+                if task.status == .active && !task.isArchived && row.hasEmail {
                     Button {
-                        copyStudentLink(link)
+                        onSendEmails(row.sentCount > 0 ? .reminder : .initial, [row.studentId])
                     } label: {
-                        Image(systemName: copiedStudentId == row.studentId ? "checkmark" : "link")
+                        Image(systemName: row.sentCount > 0 ? "bell" : "envelope")
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .help("Copiar enlace individual")
+                    .help(row.sentCount > 0 ? "Enviar recordatorio por correo" : "Enviar enlace por correo")
+                }
 
-                    Button {
-                        qrLink = link
-                    } label: {
-                        Image(systemName: "qrcode")
+                Button {
+                    copyStudentLink(link)
+                } label: {
+                    Image(systemName: copiedStudentId == row.studentId ? "checkmark" : "link")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Copiar enlace individual")
+
+                Button {
+                    qrLink = link
+                } label: {
+                    Image(systemName: "qrcode")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Mostrar QR para escanear en clase")
+                .popover(isPresented: Binding(
+                    get: { qrLink?.studentId == row.studentId },
+                    set: { visible in if !visible { qrLink = nil } }
+                )) {
+                    VStack(spacing: 12) {
+                        Text(row.name)
+                            .font(.headline)
+                        QRCodeView(payload: link.url.absoluteString, size: 220, padding: 14)
+                        Text("Escanea con la cámara para abrir su enlace")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .help("Mostrar QR para escanear en clase")
-                    .popover(isPresented: Binding(
-                        get: { qrLink?.studentId == row.studentId },
-                        set: { visible in if !visible { qrLink = nil } }
-                    )) {
-                        VStack(spacing: 12) {
-                            Text(row.name)
-                                .font(.headline)
-                            QRCodeView(payload: link.url.absoluteString, size: 220, padding: 14)
-                            Text("Escanea con la cámara para abrir su enlace")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(20)
-                    }
+                    .padding(20)
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     // MARK: - Datos derivados

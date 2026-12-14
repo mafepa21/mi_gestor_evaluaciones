@@ -85,7 +85,13 @@ struct NotebookDividerHandle: View {
 }
 
 enum NotebookRowWindowMath {
-    static let overscan = 8
+    /// Clases estándar (≤ 48 alumnos): tras el primer pintado progresivo se montan
+    /// todas las filas de una vez para que el scroll vertical sea 100 % compositing
+    /// de GPU sin recrear vistas SwiftUI ni disparar Auto Layout en mitad del gesto.
+    static let fullMountThreshold = 48
+    static let initialProgressiveBatch = 18
+    static let overscan = 12
+    static let hysteresisMargin = 5
     static let unmeasuredViewport: CGFloat = 900
     static let bottomPadding: CGFloat = 16
 
@@ -118,6 +124,43 @@ enum NotebookRowWindowMath {
         let lastExclusive = firstRowStarting(atOrAfter: end, prefixY: prefixY)
         let lower = max(0, first - overscan)
         let upper = min(count, max(lastExclusive, first + 1) + overscan)
+        return lower..<max(lower, upper)
+    }
+
+    /// Calcula el rango siguiente evitando invalidaciones por cada fila durante el scroll:
+    /// - Si `allowFullMount` y el grupo tiene ≤ `fullMountThreshold` alumnos, devuelve `0..<count`
+    ///   (cero cambios de `visibleRange` al hacer scroll vertical).
+    /// - En grupos grandes (> `fullMountThreshold`), aplica histéresis: conserva `current`
+    ///   mientras el viewport tenga al menos `hysteresisMargin` filas de colchón por ambos lados.
+    static func nextVisibleRange(
+        current: Range<Int>,
+        offsetY: CGFloat,
+        viewportHeight: CGFloat,
+        metrics: Metrics,
+        allowFullMount: Bool = true
+    ) -> Range<Int> {
+        let count = metrics.rowCount
+        guard count > 0 else { return 0..<0 }
+        if allowFullMount && count <= fullMountThreshold {
+            return 0..<count
+        }
+        let prefixY = metrics.prefixY
+        let height = viewportHeight > 1 ? viewportHeight : unmeasuredViewport
+        let start = max(0, offsetY)
+        let end = start + height
+        let first = rowIndex(containing: start, prefixY: prefixY)
+        let lastExclusive = max(first + 1, firstRowStarting(atOrAfter: end, prefixY: prefixY))
+
+        let clampedCurrent = clamped(current, count: count)
+        if !current.isEmpty {
+            let safeLower = max(0, first - hysteresisMargin)
+            let safeUpper = min(count, lastExclusive + hysteresisMargin)
+            if clampedCurrent.lowerBound <= safeLower && clampedCurrent.upperBound >= safeUpper {
+                return clampedCurrent
+            }
+        }
+        let lower = max(0, first - overscan)
+        let upper = min(count, lastExclusive + overscan)
         return lower..<max(lower, upper)
     }
 
@@ -201,9 +244,20 @@ final class NotebookGridScrollProxy {
 final class NotebookScrollSyncCoordinator: ObservableObject {
     /// Vacío hasta la primera medida: las filas llegan en la vuelta siguiente (ver `install`).
     @Published private(set) var visibleRange: Range<Int> = 0..<0
+    /// Bandera no publicada para suprimir hover de filas durante el scroll vertical.
+    private(set) var isActivelyScrolling = false
     private var metrics = NotebookRowWindowMath.Metrics.empty
     private var offsetY: CGFloat = 0
     private var viewportHeight: CGFloat = 0
+    private var fullMountReady = false
+    private var fullMountWorkItem: DispatchWorkItem?
+    private var scrollIdleWorkItem: DispatchWorkItem?
+
+    /// `true` cuando todas las filas de la clase ya están montadas y el scroll vertical
+    /// no necesita volver a tocar `visibleRange`.
+    var isFullyMounted: Bool {
+        metrics.rowCount > 0 && visibleRange == 0..<metrics.rowCount
+    }
 
     #if canImport(UIKit)
     private var uiScrollViews = NSMapTable<NSString, UIScrollView>(keyOptions: .strongMemory, valueOptions: .weakMemory)
@@ -218,16 +272,51 @@ final class NotebookScrollSyncCoordinator: ObservableObject {
         guard metrics != self.metrics else { return }
         let isFirstInstall = self.metrics.rowCount == 0
         self.metrics = metrics
+        fullMountWorkItem?.cancel()
+        fullMountWorkItem = nil
+
         guard isFirstInstall else {
+            fullMountReady = true
             publishRangeIfNeeded()
             return
         }
-        // Al montar el Cuaderno, las filas se pintan en la vuelta siguiente del bucle
-        // principal: cabeceras y barra salen antes y el montaje no bloquea la pantalla
-        // de un tirón (la primera apertura pasaba de 400 ms en Debug).
+
+        // Montaje progresivo en 2 fases al abrir: primero las filas visibles (~18)
+        // en la vuelta siguiente para pintar al instante, y 100 ms después el resto
+        // de la clase (≤ 48 alumnos) para que el scroll vertical sea 100 % fluido.
+        fullMountReady = false
         DispatchQueue.main.async { [weak self] in
-            self?.publishRangeIfNeeded()
+            guard let self else { return }
+            let initialUpper = min(self.metrics.rowCount, NotebookRowWindowMath.initialProgressiveBatch)
+            if self.metrics.rowCount > 0, self.visibleRange.isEmpty {
+                self.visibleRange = 0..<initialUpper
+            } else {
+                self.publishRangeIfNeeded()
+            }
+            let promote = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.fullMountReady = true
+                self.publishRangeIfNeeded()
+            }
+            self.fullMountWorkItem = promote
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.10, execute: promote)
         }
+    }
+
+    func noteUserScrollActivity() {
+        isActivelyScrolling = true
+        if !fullMountReady {
+            fullMountWorkItem?.cancel()
+            fullMountWorkItem = nil
+            fullMountReady = true
+            publishRangeIfNeeded()
+        }
+        scrollIdleWorkItem?.cancel()
+        let clear = DispatchWorkItem { [weak self] in
+            self?.isActivelyScrolling = false
+        }
+        scrollIdleWorkItem = clear
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.14, execute: clear)
     }
 
     func noteViewport(offsetY proposedOffset: CGFloat, height: CGFloat) {
@@ -238,7 +327,7 @@ final class NotebookScrollSyncCoordinator: ObservableObject {
         guard offsetChanged || heightChanged else { return }
         offsetY = nextOffset
         viewportHeight = nextHeight
-        guard metrics.rowCount > 0 else { return }
+        guard metrics.rowCount > 0, !isFullyMounted else { return }
         publishRangeIfNeeded()
     }
 
@@ -277,10 +366,12 @@ final class NotebookScrollSyncCoordinator: ObservableObject {
     }
 
     private func publishRangeIfNeeded() {
-        let next = NotebookRowWindowMath.visibleRange(
+        let next = NotebookRowWindowMath.nextVisibleRange(
+            current: visibleRange,
             offsetY: offsetY,
             viewportHeight: viewportHeight,
-            metrics: metrics
+            metrics: metrics,
+            allowFullMount: fullMountReady
         )
         guard next != visibleRange else { return }
         visibleRange = next
@@ -760,6 +851,7 @@ private struct NotebookSyncedVerticalUIScrollView<Content: View>: UIViewRepresen
         context.coordinator.hostingController?.rootView = content
         scrollView.showsVerticalScrollIndicator = showsIndicators
         let coordinator = coordinator
+        guard !coordinator.isFullyMounted else { return }
         DispatchQueue.main.async { [weak scrollView] in
             guard let scrollView else { return }
             coordinator.noteViewport(offsetY: scrollView.contentOffset.y, height: scrollView.bounds.height)
@@ -782,6 +874,7 @@ private struct NotebookSyncedVerticalUIScrollView<Content: View>: UIViewRepresen
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            coordinator.noteUserScrollActivity()
             coordinator.noteViewport(offsetY: scrollView.contentOffset.y, height: scrollView.bounds.height)
             coordinator.synchronizeScroll(from: id, offset: scrollView.contentOffset)
         }
@@ -837,6 +930,7 @@ private struct NotebookSyncedVerticalNSScrollView<Content: View>: NSViewRepresen
             hostingView.rootView = content
         }
         let coordinator = coordinator
+        guard !coordinator.isFullyMounted else { return }
         DispatchQueue.main.async { [weak scrollView] in
             guard let scrollView else { return }
             let bounds = scrollView.contentView.bounds
@@ -869,6 +963,7 @@ private struct NotebookSyncedVerticalNSScrollView<Content: View>: NSViewRepresen
             guard let scrollView else { return }
             let origin = scrollView.contentView.bounds.origin
             let height = scrollView.contentView.bounds.height
+            coordinator.noteUserScrollActivity()
             coordinator.noteViewport(offsetY: origin.y, height: height)
             coordinator.synchronizeScroll(from: id, offset: origin)
         }

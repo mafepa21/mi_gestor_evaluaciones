@@ -138,3 +138,48 @@ final class NotebookPhysicalTestColumnsTests: XCTestCase {
         )
     }
 }
+
+final class NotebookRowWindowMathTests: XCTestCase {
+    func testStandardClassUsesFullMountRange() {
+        let metrics = NotebookRowWindowMath.metrics(slotHeights: Array(repeating: 44, count: 35))
+        let range = NotebookRowWindowMath.nextVisibleRange(
+            current: 0..<18,
+            offsetY: 220,
+            viewportHeight: 600,
+            metrics: metrics,
+            allowFullMount: true
+        )
+        XCTAssertEqual(range, 0..<35)
+    }
+
+    func testLargeClassAppliesHysteresisBeforeShiftingWindow() {
+        let metrics = NotebookRowWindowMath.metrics(slotHeights: Array(repeating: 44, count: 100))
+        let initial = NotebookRowWindowMath.nextVisibleRange(
+            current: 0..<0,
+            offsetY: 0,
+            viewportHeight: 440,
+            metrics: metrics,
+            allowFullMount: true
+        )
+        XCTAssertEqual(initial, 0..<22)
+
+        let afterSmallScroll = NotebookRowWindowMath.nextVisibleRange(
+            current: initial,
+            offsetY: 132,
+            viewportHeight: 440,
+            metrics: metrics,
+            allowFullMount: true
+        )
+        XCTAssertEqual(afterSmallScroll, initial, "No debe mutar visibleRange mientras haya colchón de histéresis")
+
+        let afterLargerScroll = NotebookRowWindowMath.nextVisibleRange(
+            current: initial,
+            offsetY: 440,
+            viewportHeight: 440,
+            metrics: metrics,
+            allowFullMount: true
+        )
+        XCTAssertNotEqual(afterLargerScroll, initial)
+        XCTAssertTrue(afterLargerScroll.contains(20))
+    }
+}

@@ -611,18 +611,28 @@ struct NotebookModuleView: View {
         .background(NotebookCanvasBackground())
         .onAppear {
             gridLayoutModel.configure(classId: data.sheet.classId)
-            loadClassLearningSituations(classId: data.sheet.classId)
+            let classId = data.sheet.classId
             if !isMacInspectorOnly {
                 scheduleToolbarStateSync(data: data)
+            }
+            // Diferimos cargas secundarias un frame para que el grid pinte antes.
+            Task { @MainActor in
+                await Task.yield()
+                loadClassLearningSituations(classId: classId)
             }
         }
         .appOnChange(of: "\(data.sheet.classId)") { newValue in
             resetNotebookTransientStateForClassChange()
             gridLayoutModel.configure(classId: data.sheet.classId)
             if let classId = Int64(newValue) {
-                loadClassLearningSituations(classId: classId)
+                Task { @MainActor in
+                    await Task.yield()
+                    loadClassLearningSituations(classId: classId)
+                    scheduleNotebookSignalsRefresh()
+                }
+            } else {
+                scheduleNotebookSignalsRefresh()
             }
-            scheduleNotebookSignalsRefresh()
         }
         .appOnChange(of: selectedGroupId) { _ in
             if NotebookColumnGradeSave.shouldPersistNow(.groupOrClassChange) {

@@ -341,7 +341,7 @@ private struct NotebookWindowedRowStack<
             if showsHeader, let header {
                 groupHeader(header)
             }
-            NotebookGridHoverRow(rowHeight: rowHeight) {
+            NotebookGridHoverRow(rowHeight: rowHeight, scrollCoordinator: viewport) {
                 rowContent(entry.index, entry.row)
             }
         }
@@ -356,12 +356,18 @@ private struct NotebookWindowedRowStack<
 
 private struct NotebookGridHoverRow<Content: View>: View {
     let rowHeight: CGFloat
+    let scrollCoordinator: NotebookScrollSyncCoordinator
     let content: Content
 
     @State private var isHovered = false
 
-    init(rowHeight: CGFloat, @ViewBuilder content: () -> Content) {
+    init(
+        rowHeight: CGFloat,
+        scrollCoordinator: NotebookScrollSyncCoordinator,
+        @ViewBuilder content: () -> Content
+    ) {
         self.rowHeight = rowHeight
+        self.scrollCoordinator = scrollCoordinator
         self.content = content()
     }
 
@@ -372,19 +378,18 @@ private struct NotebookGridHoverRow<Content: View>: View {
             .contentShape(Rectangle())
             #if os(macOS)
             .onHover { hovering in
-                // Sin animación: coincide con el comportamiento nativo de
-                // NSTableView, que no anima su hover.
-                isHovered = hovering
+                // Durante el scroll vertical ignoramos entradas de hover para evitar
+                // decenas de invalidaciones de estado por segundo bajo el cursor.
+                if hovering && scrollCoordinator.isActivelyScrolling { return }
+                if isHovered != hovering {
+                    isHovered = hovering
+                }
             }
             #endif
-            .overlay(
-                VStack {
-                    Spacer()
-                    Rectangle()
-                        .fill(NotebookGridStyle.gridLine)
-                        .frame(height: 0.5)
-                }
-            )
+            .overlay(alignment: .bottom) {
+                NotebookGridStyle.gridLine
+                    .frame(height: 0.5)
+            }
     }
 
     private var hoverColor: Color {

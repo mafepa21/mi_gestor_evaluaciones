@@ -135,6 +135,17 @@ interface WebSubmissionsRepository {
     suspend fun restoreArchivedFormInstance(formInstanceId: String, updatedAtEpochMs: Long)
 
     /**
+     * Reabre una tarea caducada o revocada ampliando su fecha límite mediante UPDATE directo
+     * (sin INSERT OR REPLACE) para preservar alias, mapa de ítems, pares y ledger.
+     */
+    @Throws(Throwable::class)
+    suspend fun extendFormInstanceDeadline(
+        formInstanceId: String,
+        newExpiresAtEpochMs: Long,
+        updatedAtEpochMs: Long,
+    )
+
+    /**
      * Todos los alias de un formulario de una vez. La pantalla de importacion los
      * carga en bloque y luego resuelve en memoria: son pocos (uno por alumno) y
      * asi se evita una consulta por entrega.

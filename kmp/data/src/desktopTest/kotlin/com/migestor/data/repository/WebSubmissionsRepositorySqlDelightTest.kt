@@ -2,7 +2,9 @@ package com.migestor.data.repository
 
 import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.migestor.data.db.AppDatabase
+import com.migestor.shared.repository.WebAliasEntry
 import com.migestor.shared.repository.WebFormInstance
+import com.migestor.shared.repository.WebLedgerEntry
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,6 +37,47 @@ class WebSubmissionsRepositorySqlDelightTest {
         assertTrue(instances.getValue("form_2").revoked)
         assertFalse(instances.getValue("form_1").archived)
         assertTrue(instances.getValue("form_2").archived)
+    }
+
+    @Test
+    fun `extendFormInstanceDeadline reopens expired or revoked form without cascading aliases or ledger`() = runTest {
+        val driver = JdbcSqliteDriver(JdbcSqliteDriver.IN_MEMORY)
+        AppDatabase.Schema.create(driver)
+        val database = AppDatabase(driver)
+        val repository = WebSubmissionsRepositorySqlDelight(database)
+
+        repository.saveFormInstance(form("form_reopen").copy(expiresAtEpochMs = 1_000, revoked = true, archived = true))
+        repository.saveAliases(
+            formInstanceId = "form_reopen",
+            entries = listOf(WebAliasEntry(alias = "alias_1", studentId = 10, createdAtEpochMs = 1)),
+        )
+        repository.recordLedgerEntry(
+            WebLedgerEntry(
+                submissionId = "sub_1",
+                formInstanceId = "form_reopen",
+                alias = "alias_1",
+                studentId = 10,
+                status = "IMPORTED",
+                rejectReason = null,
+                answerCount = 5,
+                clientSubmittedAtEpochMs = 500,
+                importedAtEpochMs = 600,
+            ),
+        )
+
+        repository.extendFormInstanceDeadline(
+            formInstanceId = "form_reopen",
+            newExpiresAtEpochMs = 9_999_000,
+            updatedAtEpochMs = 2_000,
+        )
+
+        val updated = repository.getFormInstance("form_reopen")!!
+        assertEquals(9_999_000, updated.expiresAtEpochMs)
+        assertFalse(updated.revoked)
+        assertFalse(updated.archived)
+        assertEquals(2_000, updated.updatedAtEpochMs)
+        assertEquals(1, repository.listAliases("form_reopen").size)
+        assertEquals(1, repository.listLedgerForForm("form_reopen").size)
     }
 
     private fun form(id: String) = WebFormInstance(

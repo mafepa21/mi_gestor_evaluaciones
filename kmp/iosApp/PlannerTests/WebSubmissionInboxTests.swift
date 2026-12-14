@@ -158,4 +158,44 @@ final class WebSubmissionInboxTests: XCTestCase {
         XCTAssertFalse(form.manifestJSON.contains("inbox"))
         XCTAssertFalse(form.links[0].url.contains("&b="))
     }
+
+    // MARK: Política de recogida (activas y caducadas recientes)
+
+    func testRecogeTareasActivasYCaducadasDentroDeVentanaDeRetencion() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let futureMs = Int64((now.timeIntervalSince1970 + 86_400) * 1000)
+        let expired3DaysAgoMs = Int64((now.timeIntervalSince1970 - 3 * 86_400) * 1000)
+        let expired10DaysAgoMs = Int64((now.timeIntervalSince1970 - 10 * 86_400) * 1000)
+
+        XCTAssertTrue(
+            WebSubmissionInbox.shouldCollectFromInbox(
+                status: .active, isArchived: false, expiresAtEpochMs: futureMs, now: now
+            ),
+            "Una tarea activa no archivada siempre debe recogerse"
+        )
+        XCTAssertTrue(
+            WebSubmissionInbox.shouldCollectFromInbox(
+                status: .expired, isArchived: false, expiresAtEpochMs: expired3DaysAgoMs, now: now
+            ),
+            "Una tarea caducada hace 3 días sigue en el buzón del servidor (7 días) y debe recogerse"
+        )
+        XCTAssertFalse(
+            WebSubmissionInbox.shouldCollectFromInbox(
+                status: .expired, isArchived: false, expiresAtEpochMs: expired10DaysAgoMs, now: now
+            ),
+            "Una tarea caducada hace más de 8 días ya fue purgada en el servidor"
+        )
+        XCTAssertFalse(
+            WebSubmissionInbox.shouldCollectFromInbox(
+                status: .expired, isArchived: true, expiresAtEpochMs: expired3DaysAgoMs, now: now
+            ),
+            "Una tarea archivada no se comprueba automáticamente"
+        )
+        XCTAssertFalse(
+            WebSubmissionInbox.shouldCollectFromInbox(
+                status: .revoked, isArchived: false, expiresAtEpochMs: futureMs, now: now
+            ),
+            "Una tarea revocada no se comprueba automáticamente"
+        )
+    }
 }

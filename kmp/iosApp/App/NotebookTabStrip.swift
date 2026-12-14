@@ -51,6 +51,7 @@ struct NotebookTabStrip: View {
                         .animation(.spring(response: 0.34, dampingFraction: 0.82), value: activeTabId)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
 
                 Button {
@@ -67,8 +68,10 @@ struct NotebookTabStrip: View {
                 if showsOrganizeButton, let onOrganize {
                     Button(action: onOrganize) {
                         Label("Organizar por evaluaciones…", systemImage: "square.stack.3d.up")
+                            .lineLimit(1)
                     }
                     .notebookTabActionButtonStyle(isProminent: false)
+                    .fixedSize(horizontal: true, vertical: false)
                     .help("Mete tus pestañas en la 1.ª, 2.ª o 3.ª Evaluación para ver su Resumen")
                 }
             }

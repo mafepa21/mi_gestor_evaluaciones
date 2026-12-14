@@ -77,9 +77,16 @@ struct WebSubmissionsWorkspaceView: View {
     @State private var selectedTaskIDs: Set<String> = []
     @State private var bulkActionToConfirm: WebSubmissionBulkAction?
     @State private var bulkProcessing = false
+    @State private var workspaceWidth: CGFloat = 1000
+
+    private var isWideWorkspace: Bool { workspaceWidth >= 740 }
+
+    private var masterListWidth: CGFloat {
+        min(max(workspaceWidth * 0.30, 272), 340)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             header
 
             #if os(macOS)
@@ -112,6 +119,12 @@ struct WebSubmissionsWorkspaceView: View {
             masterDetailContent
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            (proxy.size.width / 16).rounded(.down) * 16
+        } action: { newWidth in
+            guard newWidth > 0, newWidth != workspaceWidth else { return }
+            workspaceWidth = newWidth
+        }
         .task {
             if creationClassId == nil {
                 creationClassId = bridge.selectedStudentsClassId ?? bridge.classes.first?.id
@@ -341,20 +354,21 @@ struct WebSubmissionsWorkspaceView: View {
         }
     }
 
+    @ViewBuilder
     private var header: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .top, spacing: 16) {
+        if workspaceWidth >= 820 {
+            HStack(alignment: .center, spacing: 16) {
                 titleBlock
-                Spacer(minLength: 16)
+                Spacer(minLength: 12)
                 wideCreationControls(fixedWidth: true)
             }
-
-            VStack(alignment: .leading, spacing: 12) {
+        } else if workspaceWidth >= 520 {
+            VStack(alignment: .leading, spacing: 10) {
                 titleBlock
                 wideCreationControls(fixedWidth: true)
             }
-
-            VStack(alignment: .leading, spacing: 12) {
+        } else {
+            VStack(alignment: .leading, spacing: 10) {
                 titleBlock
                 stackedCreationControls
             }
@@ -399,14 +413,15 @@ struct WebSubmissionsWorkspaceView: View {
     }
 
     private var titleBlock: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) {
             #if os(macOS)
             Text("Entregas web")
-                .font(.largeTitle.weight(.bold))
-            Text("Publica formularios y recoge entregas de todos tus grupos desde una sola bandeja.")
-                .font(.callout)
+                .font(.title2.weight(.bold))
+                .lineLimit(1)
+            Text("Publica formularios y recoge entregas de todos tus grupos.")
+                .font(.caption)
                 .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
             #else
             Text("Publica formularios, envía enlaces y sigue el estado de cada alumno en tiempo real.")
                 .font(.callout)
@@ -569,30 +584,26 @@ struct WebSubmissionsWorkspaceView: View {
 
     @ViewBuilder
     private var masterDetailContent: some View {
-        GeometryReader { proxy in
-            if proxy.size.width >= 720 {
-                let listWidth = min(max(proxy.size.width * 0.34, 280), 370)
-                HStack(alignment: .top, spacing: 20) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        compactFilters
-                        taskListScrollable(isWide: true)
-                    }
-                    .frame(width: listWidth, alignment: .topLeading)
-                    .frame(maxHeight: .infinity, alignment: .topLeading)
+        if isWideWorkspace {
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 10) {
+                    compactFilters
+                    taskListScrollable(isWide: true)
+                }
+                .frame(width: masterListWidth, alignment: .topLeading)
+                .frame(maxHeight: .infinity, alignment: .topLeading)
 
-                    detailArea
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
-            } else {
-                VStack(alignment: .leading, spacing: 16) {
-                    filters
-                    taskListScrollable(isWide: false)
-                }
-                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                detailArea
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            VStack(alignment: .leading, spacing: 12) {
+                filters
+                taskListScrollable(isWide: false)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var compactFilters: some View {

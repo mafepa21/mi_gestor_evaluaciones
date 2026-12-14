@@ -33,6 +33,10 @@ struct WebSubmissionTaskDetailPane: View {
     @State private var qrLink: WebPublishedStudentLink?
     @State private var editingReminder = false
     @State private var draftReminder = WebReminderSchedule()
+    @State private var paneWidth: CGFloat = 680
+
+    private var isCompactPane: Bool { paneWidth < 540 }
+    private var isNarrowSummary: Bool { paneWidth < 500 }
 
     enum StudentFilter: String, CaseIterable, Identifiable {
         case all, pending, opened, submitted
@@ -50,16 +54,22 @@ struct WebSubmissionTaskDetailPane: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: 16) {
                 header
                 summaryRow
                 primaryActionsBar
                 rosterSection
             }
-            .padding(24)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            (proxy.size.width / 16).rounded(.down) * 16
+        } action: { newWidth in
+            guard newWidth > 0, newWidth != paneWidth else { return }
+            paneWidth = newWidth
+        }
         .onChange(of: task.formInstanceId) { _, _ in
             studentSearch = ""
             studentFilter = .all
@@ -195,14 +205,16 @@ struct WebSubmissionTaskDetailPane: View {
 
     // MARK: - Resumen (3 bloques)
 
+    @ViewBuilder
     private var summaryRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 16) {
+        if isNarrowSummary {
+            VStack(spacing: 8) {
                 progressCard
                 deadlineCard
                 reminderCard
             }
-            VStack(spacing: 12) {
+        } else {
+            HStack(spacing: 12) {
                 progressCard
                 deadlineCard
                 reminderCard
@@ -214,48 +226,49 @@ struct WebSubmissionTaskDetailPane: View {
         let total = effectiveTotalStudents
         let submitted = effectiveSubmittedCount
         let ratio = total > 0 ? min(1.0, Double(submitted) / Double(total)) : 0
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             Text("Entregas")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("\(submitted)")
-                    .font(.title2.weight(.bold))
+                    .font(.title3.weight(.bold))
                 Text("de \(total)")
-                    .font(.callout)
+                    .font(.caption)
                     .foregroundStyle(.secondary)
             }
             ProgressView(value: ratio)
                 .tint(submitted == total && total > 0 ? .green : .accentColor)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var deadlineCard: some View {
         let expiryDate = Date(timeIntervalSince1970: Double(task.expiresAtEpochMs) / 1000)
         let urgency = Self.deadlineUrgency(expiresAtEpochMs: task.expiresAtEpochMs, status: task.status)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             Text("Plazo")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             Text(urgency.title)
-                .font(.title3.weight(.semibold))
+                .font(.headline.weight(.semibold))
                 .foregroundStyle(urgency.color)
                 .lineLimit(1)
             Text(expiryDate.formatted(date: .abbreviated, time: .shortened))
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
     private var reminderCard: some View {
         let schedule = tracking.reminder ?? WebReminderSchedule()
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Text("Recordatorio")
                     .font(.caption.weight(.semibold))
@@ -278,29 +291,35 @@ struct WebSubmissionTaskDetailPane: View {
                 if let sentAt = schedule.lastAutoReminderSentAtEpochMs {
                     let count = schedule.lastAutoReminderTargetCount ?? 0
                     Text("Enviado (\(count))")
-                        .font(.title3.weight(.semibold))
+                        .font(.headline.weight(.semibold))
                         .foregroundStyle(.green)
+                        .lineLimit(1)
                     Text(Date(timeIntervalSince1970: Double(sentAt) / 1000).formatted(date: .abbreviated, time: .shortened))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 } else {
                     Text("\(schedule.hoursBeforeExpiry) h antes")
-                        .font(.title3.weight(.semibold))
+                        .font(.headline.weight(.semibold))
+                        .lineLimit(1)
                     Text(schedule.autoSendViaMail ? "Automático por Mail" : "Aviso en bandeja")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
             } else {
                 Text("Desactivado")
-                    .font(.title3.weight(.semibold))
+                    .font(.headline.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Text("Sin aviso antes del cierre")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
@@ -566,25 +585,30 @@ struct WebSubmissionTaskDetailPane: View {
     }
 
     private func studentRow(_ row: StudentRow) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                studentIdentity(row)
-                Spacer(minLength: 8)
-                studentStatus(row, alignment: .trailing)
-                studentActions(row)
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                studentIdentity(row)
-                HStack(spacing: 8) {
-                    studentStatus(row, alignment: .leading)
+        Group {
+            if isCompactPane {
+                VStack(alignment: .leading, spacing: 6) {
+                    studentIdentity(row)
+                    HStack(spacing: 8) {
+                        studentStatus(row, alignment: .leading)
+                        Spacer(minLength: 8)
+                        studentActions(row)
+                    }
+                }
+            } else {
+                HStack(spacing: 12) {
+                    studentIdentity(row)
+                        .layoutPriority(1)
                     Spacer(minLength: 8)
+                    studentStatus(row, alignment: .trailing)
+                        .fixedSize(horizontal: true, vertical: false)
                     studentActions(row)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 

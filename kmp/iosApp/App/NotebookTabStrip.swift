@@ -27,8 +27,10 @@ struct NotebookTabStrip: View {
                     onCreateTab()
                 } label: {
                     Label("Crear primera pestaña", systemImage: "plus")
+                        .lineLimit(1)
                 }
                 .notebookTabActionButtonStyle(isProminent: true)
+                .fixedSize(horizontal: true, vertical: false)
             } else {
                 NotebookTabGlassContainer {
                     ScrollView(.horizontal, showsIndicators: false) {

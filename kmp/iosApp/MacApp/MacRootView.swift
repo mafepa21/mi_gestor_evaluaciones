@@ -43,7 +43,7 @@ struct MacRootView: View {
     /// Modo directo de Torneos: oculta la barra lateral y la devuelve como estaba al salir.
     @ObservedObject private var tournamentNavigation = SdaTournamentNavigationStore.shared
     @State private var columnVisibilityBeforeLiveMode: NavigationSplitViewVisibility?
-    @State private var windowWidth: CGFloat = 0
+    @State private var isWideEnoughForShellInspector = false
     @State private var isInspectorVisible = true
     @State private var selectedFeature: MacFeatureDescriptor.Feature = .dashboard
     @State private var isEvaluationCreationPresented = false
@@ -287,7 +287,7 @@ struct MacRootView: View {
         if columnVisibility == .detailOnly {
             return true
         }
-        return windowWidth >= 1_200
+        return isWideEnoughForShellInspector
     }
 
     @ViewBuilder
@@ -310,11 +310,12 @@ struct MacRootView: View {
         .scrollEdgeEffectStyle(.soft, for: .top)
         .overlay(alignment: .topTrailing) { bannerOverlay }
         .animation(uiFeatureFlags.interactionAnimation, value: banner?.id)
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
-        } action: { newWidth in
-            guard abs(windowWidth - newWidth) > 1 else { return }
-            windowWidth = newWidth
+        .onGeometryChange(for: Bool.self) { proxy in
+            proxy.size.width >= 1_200
+        } action: { isWide in
+            if isWideEnoughForShellInspector != isWide {
+                isWideEnoughForShellInspector = isWide
+            }
         }
     }
 
@@ -368,10 +369,27 @@ struct MacRootView: View {
             guard newFeature != .notebook else { return }
             isNotebookSearchFocused = false
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
+        .onGeometryChange(for: CGSize.self) { proxy in
+            quantizedWindowSize(for: proxy.size)
+        } action: { newSize in
+            updateWindowSizeIfNeeded(newSize)
+        }
         .sheet(isPresented: isPlannerInspectorSessionPresented, onDismiss: presentPendingPlannerDiarySession) {
             plannerInspectorSheetContent
         }
+    }
+
+    private func quantizedWindowSize(for size: CGSize) -> CGSize {
+        let width = (size.width / 32).rounded(.down) * 32
+        let height = (size.height / 32).rounded(.down) * 32
+        return CGSize(width: width, height: height)
+    }
+
+    private func updateWindowSizeIfNeeded(_ newSize: CGSize) {
+        let widthChanged = abs(windowSize.width - newSize.width) >= 32
+        let heightChanged = abs(windowSize.height - newSize.height) >= 32
+        guard windowSize == .zero || widthChanged || heightChanged else { return }
+        windowSize = newSize
     }
 
     // Extraídos como propiedades tipadas (en vez de `Binding(get:set:)` inline en el

@@ -694,7 +694,6 @@ private struct NotebookStatefulEditableTableCell: View {
     @State private var isNumericDragging = false
     @State private var showTextPopover = false
     @State private var isNumericKeyboardPresented = false
-    @AppStorage("notebook.isQuickKeypadPresented") private var isQuickKeypadPresented = false
     @State private var hasLoadedDrafts = false
     @State private var physicalScore: Double?
     @State private var isResolvingPhysicalScore = false
@@ -966,7 +965,7 @@ private struct NotebookStatefulEditableTableCell: View {
                         onSelect()
                         focusedCellId.wrappedValue = nil
                         activeChoiceCellId = nil
-                        if !isQuickKeypadPresented {
+                        if !UserDefaults.standard.bool(forKey: "notebook.isQuickKeypadPresented") {
                             isNumericKeyboardPresented = true
                         }
                     } label: {
@@ -1005,7 +1004,7 @@ private struct NotebookStatefulEditableTableCell: View {
                     .popover(isPresented: $isNumericKeyboardPresented, arrowEdge: .bottom) {
                         cellKeyboardPopover
                     }
-                } else {
+                } else if isFocused {
                     let field = TextField("", text: $numericDraft)
                         .textFieldStyle(.plain)
                         .font(NotebookGridStyle.cellFont)
@@ -1014,6 +1013,9 @@ private struct NotebookStatefulEditableTableCell: View {
                         .submitLabel(.next)
                         .foregroundStyle(.primary)
                         .onSubmit { saveNumericAndNavigate(navigationDirection) }
+                        .onAppear {
+                            focusedCellId.wrappedValue = cellId
+                        }
                         .simultaneousGesture(numericDragGesture)
 
                     #if canImport(UIKit)
@@ -1031,6 +1033,22 @@ private struct NotebookStatefulEditableTableCell: View {
                     #else
                     field
                     #endif
+                } else {
+                    Button {
+                        onSelect()
+                        guard !column.isLocked else { return }
+                        focusedCellId.wrappedValue = cellId
+                    } label: {
+                        Text(numericDraft)
+                            .font(NotebookGridStyle.cellFont)
+                            .monospacedDigit()
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .simultaneousGesture(numericDragGesture)
                 }
                 #endif
             case .calculated:
@@ -1090,13 +1108,29 @@ private struct NotebookStatefulEditableTableCell: View {
                             .lineLimit(1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .contentShape(Rectangle())
-                    } else {
+                    } else if isFocused {
                         TextField("", text: $textDraft)
                             .textFieldStyle(.plain)
                             .focused(focusedCellId, equals: cellId)
                             .foregroundStyle(.primary)
                             .submitLabel(.next)
                             .onSubmit { saveTextAndNavigate() }
+                            .onAppear {
+                                focusedCellId.wrappedValue = cellId
+                            }
+                    } else {
+                        Button {
+                            onSelect()
+                            guard !column.isLocked, !NotebookModifierKeys.isShiftDown else { return }
+                            focusedCellId.wrappedValue = cellId
+                        } label: {
+                            Text(textDraft)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
 
                     if isEmptySummaryCell {

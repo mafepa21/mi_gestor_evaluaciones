@@ -98,30 +98,11 @@ extension NotebookModuleView {
         data: NotebookUiStateData
     ) -> NotebookFormulaCellDisplay? {
         guard column.type == .calculated else { return nil }
-        let studentId = item.student.id
-        let numericByColumnId = persistedNumericTextByColumnId(for: item)
-        let gradeDrafts = bridge.optimisticGradeDrafts
         return NotebookFormulaDisplay.display(
             formula: column.formula,
             item: item,
             data: data,
-            numericText: { sourceStudentId, columnId in
-                guard sourceStudentId == studentId else { return "" }
-                if !gradeDrafts.isEmpty,
-                   let draft = gradeDrafts["\(sourceStudentId)|\(columnId)"] {
-                    return draft
-                }
-                return numericByColumnId[columnId] ?? ""
-            },
-            rubricText: { sourceStudentId, sourceColumn in
-                guard sourceStudentId == studentId else { return "" }
-                return persistedRubricRawText(
-                    for: item,
-                    column: sourceColumn,
-                    gradeDrafts: gradeDrafts,
-                    numericByColumnId: numericByColumnId
-                )
-            }
+            gradeDrafts: bridge.optimisticGradeDrafts
         )
     }
 

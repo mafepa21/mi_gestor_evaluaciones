@@ -12,16 +12,26 @@ import SwiftUI
 
 @MainActor
 extension KmpBridge {
-    func selectClass(id: Int64) {
+    func selectClass(id: Int64, force: Bool = false) {
+        let isSameClass = currentNotebookClassId == id
+        if isSameClass && !force {
+            if (notebookState as? NotebookUiStateData)?.sheet.classId == id
+                || notebookRowsState.isLoading
+                || notebookState is NotebookUiStateLoading {
+                return
+            }
+        }
         if NotebookColumnGradeSave.shouldPersistNow(.groupOrClassChange) {
             flushAnyPendingColumnGradeSave()
         }
         let restoredTabId = restoredSelectedNotebookTab(forClassId: id)
-        selectedNotebookTabId = restoredTabId
+        if selectedNotebookTabId != restoredTabId {
+            selectedNotebookTabId = restoredTabId
+        }
         notebookViewModel.setSelectedTabId(tabId: restoredTabId)
         // Solo si cambia de verdad: al reseleccionar el mismo grupo puede no llegar
         // estado nuevo y la medida quedaría abierta.
-        if currentNotebookClassId != id {
+        if !isSameClass {
             PerfLog.begin("Cuaderno: cambio de grupo")
             // Solo al pasar de un grupo a otro. En la carga inicial (al arrancar) se deja
             // el camino de siempre: adelantarla competía con el primer pintado de Hoy.
@@ -29,7 +39,7 @@ extension KmpBridge {
                 publishNotebookDataWhenReady(classId: id)
             }
         }
-        notebookViewModel.selectClass(classId: id, force: true)
+        notebookViewModel.selectClass(classId: id, force: force || isSameClass)
         backfillMissingInstrumentGrades(classId: id)
     }
 

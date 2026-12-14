@@ -38,6 +38,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class NotebookViewModelTest {
@@ -77,6 +78,64 @@ class NotebookViewModelTest {
         assertEquals(structureBefore, viewModel.structureState.value)
         assertEquals(setOf(column.id), viewModel.selectionState.value.selectedColumnIds)
         assertTrue(viewModel.selectionState.value.isColumnSelectionMode)
+    }
+
+    @Test
+    fun `non-grade mutations and single-cell edits preserve unchanged NotebookRow instances`() = runTest {
+        val classId = 1L
+        val column = NotebookColumnDefinition(
+            id = "eval_100",
+            title = "Control",
+            type = NotebookColumnType.NUMERIC,
+            evaluationId = 100L,
+            tabIds = listOf("TAB_1"),
+            weight = 1.0,
+        )
+        val student1 = Student(id = 10L, firstName = "Ada", lastName = "Lovelace")
+        val student2 = Student(id = 20L, firstName = "Grace", lastName = "Hopper")
+        val repository = FakeNotebookRepository(
+            snapshot = NotebookSheet(
+                classId = classId,
+                tabs = listOf(NotebookTab(id = "TAB_1", title = "Evaluación")),
+                columns = listOf(column),
+                columnCategories = listOf(
+                    NotebookColumnCategory(id = "cat_1", classId = classId, tabId = "TAB_1", name = "Bloque")
+                ),
+                rows = listOf(
+                    NotebookRow(
+                        student = student1,
+                        cells = listOf(NotebookCell(evaluationId = 100L, value = 7.0)),
+                        weightedAverage = 7.0,
+                    ),
+                    NotebookRow(
+                        student = student2,
+                        cells = listOf(NotebookCell(evaluationId = 100L, value = 9.0)),
+                        weightedAverage = 9.0,
+                    ),
+                ),
+            )
+        )
+        val viewModel = createViewModel(repository)
+
+        viewModel.selectClass(classId)
+        advanceUntilIdle()
+        val initialRows = viewModel.rowsState.value.rows
+        val row1Before = initialRows[0]
+        val row2Before = initialRows[1]
+
+        viewModel.setActiveCell(0, column.id)
+        viewModel.saveTabFixedWidth("TAB_1", 180.0)
+        viewModel.toggleColumnCategoryCollapsed("cat_1", true)
+        viewModel.clearActiveCell()
+
+        val rowsAfterNonGrade = viewModel.rowsState.value.rows
+        assertSame(row1Before, rowsAfterNonGrade[0])
+        assertSame(row2Before, rowsAfterNonGrade[1])
+
+        viewModel.updateDraft(student1.id, column.id, NotebookColumnType.NUMERIC, "8.5")
+        val rowsAfterEdit = viewModel.rowsState.value.rows
+        assertEquals(8.5, rowsAfterEdit[0].weightedAverage)
+        assertSame(row2Before, rowsAfterEdit[1])
     }
 
     @Test

@@ -10,10 +10,15 @@ import com.migestor.shared.domain.NotebookInstrumentKind
 import com.migestor.shared.domain.NotebookScaleKind
 import com.migestor.shared.usecase.BuildNotebookSheetUseCase
 import com.migestor.shared.usecase.GetNotebookUseCase
+import com.migestor.shared.util.NotebookRefreshBus
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class NotebookRepositorySqlDelightTest {
@@ -497,6 +502,84 @@ class NotebookRepositorySqlDelightTest {
         assertEquals(8.0, row.weightedAverage)
         assertEquals(5.8, row.persistedGrades.single { it.columnId == "raw_col" }.value)
         assertEquals(8.0, row.persistedGrades.single { it.columnId == "score_col" }.value)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `loadNotebookSnapshot short-circuits on unchanged DB and invalidates on external repository write`() = runTest {
+        val fixture = createFixture()
+        val classId = fixture.classes.saveClass(name = "1 ESO B", course = 1, description = null)
+        val studentId = fixture.students.saveStudent(firstName = "Eva", lastName = "Gil", email = null)
+        fixture.classes.addStudentToClass(classId, studentId)
+        fixture.config.saveColumn(
+            classId,
+            NotebookColumnDefinition(
+                id = "col_1",
+                title = "Control 1",
+                type = NotebookColumnType.NUMERIC,
+            )
+        )
+        fixture.grades.saveGrade(
+            classId = classId,
+            studentId = studentId,
+            columnId = "col_1",
+            evaluationId = null,
+            value = 6.5,
+        )
+
+        val first = fixture.notebook.loadNotebookSnapshot(classId)
+        val second = fixture.notebook.loadNotebookSnapshot(classId)
+        assertSame(first, second, "Sin escrituras en DB debe devolverse el snapshot cacheado sin reconstruir")
+
+        // Mutación externa directa vía gradesRepository (sin pasar por NotebookRepositorySqlDelight):
+        // el Query.Listener sobre SQLDelight debe invalidar el fast-path.
+        fixture.grades.saveGrade(
+            classId = classId,
+            studentId = studentId,
+            columnId = "col_1",
+            evaluationId = null,
+            value = 9.0,
+        )
+
+        val third = fixture.notebook.loadNotebookSnapshot(classId)
+        assertEquals(9.0, third.rows.single().persistedGrades.single { it.columnId == "col_1" }.value)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `upsertGrade and deleteColumn do not emit NotebookRefreshBus signals`() = runTest {
+        val fixture = createFixture()
+        val classId = fixture.classes.saveClass(name = "1 ESO C", course = 1, description = null)
+        val studentId = fixture.students.saveStudent(firstName = "Noa", lastName = "Diaz", email = null)
+        fixture.classes.addStudentToClass(classId, studentId)
+        fixture.config.saveColumn(
+            classId,
+            NotebookColumnDefinition(
+                id = "col_temp",
+                title = "Temporal",
+                type = NotebookColumnType.NUMERIC,
+            )
+        )
+
+        var refreshSignals = 0
+        val collector = launch(UnconfinedTestDispatcher(testScheduler)) {
+            NotebookRefreshBus.refreshSignal.collect { refreshSignals++ }
+        }
+        try {
+            fixture.notebook.upsertGrade(
+                classId = classId,
+                studentId = studentId,
+                columnId = "col_temp",
+                evaluationId = null,
+                numericValue = 7.5,
+                createdAtEpochMs = 1L,
+                updatedAtEpochMs = 1L,
+            )
+            fixture.notebook.deleteColumn("col_temp")
+            assertEquals(0, refreshSignals, "El repositorio no debe emitir señales globales en NotebookRefreshBus")
+        } finally {
+            collector.cancel()
+        }
     }
 
     private fun createFixture(): Fixture {

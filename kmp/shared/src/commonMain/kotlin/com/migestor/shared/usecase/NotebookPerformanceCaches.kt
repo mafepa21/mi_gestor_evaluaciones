@@ -5,6 +5,7 @@ import com.migestor.shared.domain.NotebookAverageExplanation
 import com.migestor.shared.domain.NotebookColumnCategory
 import com.migestor.shared.domain.NotebookColumnDefinition
 import com.migestor.shared.domain.NotebookColumnVisibility
+import com.migestor.shared.domain.NotebookEvaluationExplanation
 import com.migestor.shared.domain.NotebookRow
 import com.migestor.shared.domain.NotebookSheet
 import com.migestor.shared.domain.NotebookTab
@@ -87,11 +88,17 @@ data class AverageCacheKey(
     val valuesRevision: Long,
 )
 
+data class CachedEvaluationAverage(
+    val evaluation: NotebookEvaluationExplanation?,
+    val averageExplanation: NotebookAverageExplanation?,
+)
+
 class AverageCache(
     private val maxEntries: Int = 512,
 ) {
     private val lock = Lock()
     private val entries = LinkedHashMap<AverageCacheKey, NotebookAverageExplanation?>()
+    private val evaluationEntries = LinkedHashMap<AverageCacheKey, CachedEvaluationAverage>()
 
     fun getOrPut(key: AverageCacheKey, compute: () -> NotebookAverageExplanation?): NotebookAverageExplanation? {
         lock.withLock {
@@ -107,6 +114,28 @@ class AverageCache(
             entries[key] = computed
             while (entries.size > maxEntries) {
                 entries.remove(entries.keys.first())
+            }
+            computed
+        }
+    }
+
+    fun getOrPutEvaluation(
+        key: AverageCacheKey,
+        compute: () -> CachedEvaluationAverage,
+    ): CachedEvaluationAverage {
+        lock.withLock {
+            evaluationEntries.remove(key)?.also {
+                evaluationEntries[key] = it
+                NotebookPerformanceDebug.event("evaluationAverageCache hit")
+                return it
+            }
+        }
+        NotebookPerformanceDebug.event("evaluationAverageCache miss")
+        val computed = compute()
+        return lock.withLock {
+            evaluationEntries[key] = computed
+            while (evaluationEntries.size > maxEntries) {
+                evaluationEntries.remove(evaluationEntries.keys.first())
             }
             computed
         }
@@ -189,6 +218,49 @@ class AverageCache(
         )
     }
 
+    private fun prepareEvaluationColumns(
+        tabs: List<NotebookTab>,
+        columns: List<NotebookColumnDefinition>,
+        evaluationTabId: String,
+    ): PreparedAverageColumns {
+        val blocks = NotebookEvaluation.blocks(tabs, evaluationTabId)
+        val familyColumns = NotebookEvaluation.columnsForEvaluation(tabs, columns, evaluationTabId)
+        val hashParts = ArrayList<String>(1 + blocks.size + familyColumns.size)
+        hashParts.add("evalTab:$evaluationTabId")
+        for (block in blocks) {
+            hashParts.add("block:${block.id}:${block.title}:${block.weight}:${block.order}")
+        }
+        for (column in familyColumns) {
+            hashParts.add(
+                "col:${column.id}:${column.title}:${column.weight}:${column.countsTowardAverage}:${column.visibility.name}:${column.isHidden}:${column.emptyCellPolicy.name}:${column.type.name}:${column.inputKind.name}:${column.scaleKind.name}:${column.formula}:${column.rubricId}:${column.tabIds.joinToString(",")}"
+            )
+        }
+        return PreparedAverageColumns(
+            includedColumnIdsHash = stableHashForAverage(hashParts),
+            countingColumns = familyColumns.filter { it.countsTowardAverage() },
+        )
+    }
+
+    fun explanationForStudent(
+        row: NotebookRow,
+        columns: List<NotebookColumnDefinition>,
+        calculatedValuesByColumnId: Map<String, Double> = emptyMap(),
+        numericDrafts: Map<Pair<Long, String>, String> = emptyMap(),
+        compute: (NotebookRow, Map<String, Double>) -> NotebookAverageExplanation?,
+    ): NotebookAverageExplanation? {
+        val prepared = prepareColumns(columns)
+        return getOrPut(
+            keyWithPrepared(
+                row = row,
+                prepared = prepared,
+                calculatedValuesByColumnId = calculatedValuesByColumnId,
+                numericDrafts = numericDrafts,
+            )
+        ) {
+            compute(row, calculatedValuesByColumnId)
+        }
+    }
+
     fun explanationsByStudent(
         rows: List<NotebookRow>,
         columns: List<NotebookColumnDefinition>,
@@ -215,6 +287,52 @@ class AverageCache(
             }
         }
         return result
+    }
+
+    fun evaluationResultsByStudent(
+        rows: List<NotebookRow>,
+        tabs: List<NotebookTab>,
+        columns: List<NotebookColumnDefinition>,
+        evaluationTabId: String,
+        numericDrafts: Map<Pair<Long, String>, String> = emptyMap(),
+        compute: (NotebookRow) -> CachedEvaluationAverage,
+    ): Map<Long, CachedEvaluationAverage> {
+        val prepared = prepareEvaluationColumns(tabs, columns, evaluationTabId)
+        val result = LinkedHashMap<Long, CachedEvaluationAverage>(rows.size * 2)
+        for (row in rows) {
+            result[row.student.id] = getOrPutEvaluation(
+                keyWithPrepared(
+                    row = row,
+                    prepared = prepared,
+                    calculatedValuesByColumnId = emptyMap(),
+                    numericDrafts = numericDrafts,
+                )
+            ) {
+                compute(row)
+            }
+        }
+        return result
+    }
+
+    fun evaluationResultForStudent(
+        row: NotebookRow,
+        tabs: List<NotebookTab>,
+        columns: List<NotebookColumnDefinition>,
+        evaluationTabId: String,
+        numericDrafts: Map<Pair<Long, String>, String> = emptyMap(),
+        compute: (NotebookRow) -> CachedEvaluationAverage,
+    ): CachedEvaluationAverage {
+        val prepared = prepareEvaluationColumns(tabs, columns, evaluationTabId)
+        return getOrPutEvaluation(
+            keyWithPrepared(
+                row = row,
+                prepared = prepared,
+                calculatedValuesByColumnId = emptyMap(),
+                numericDrafts = numericDrafts,
+            )
+        ) {
+            compute(row)
+        }
     }
 }
 

@@ -23,6 +23,7 @@ class GetNotebookUseCase(
         providedEvaluations: List<com.migestor.shared.domain.Evaluation>? = null,
         providedGrades: List<Grade>? = null,
         providedCells: List<PersistedNotebookCell>? = null,
+        computeAverages: Boolean = true,
     ): NotebookResult {
         require(classId > 0) { "ClassId inválido" }
 
@@ -50,7 +51,11 @@ class GetNotebookUseCase(
                 )
             }
 
-            val average = computeFinalAverage(cells = cells, evaluations = evaluations)
+            val average = if (computeAverages) {
+                computeFinalAverage(cells = cells, evaluations = evaluations)
+            } else {
+                null
+            }
 
             NotebookRow(
                 student = student,

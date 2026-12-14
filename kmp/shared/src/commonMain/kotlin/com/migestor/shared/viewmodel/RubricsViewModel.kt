@@ -12,7 +12,9 @@ import com.migestor.shared.repository.EvaluationsRepository
 import com.migestor.shared.repository.NotebookRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import com.migestor.shared.domain.NotebookColumnType
@@ -92,6 +94,9 @@ class RubricsViewModel(
     private val _uiState = MutableStateFlow(RubricUiState())
     val uiState: StateFlow<RubricUiState> = _uiState.asStateFlow()
     private val usageRefreshMutex = Mutex()
+    private var usageRefreshJob: Job? = null
+    private var isBulkSaving: Boolean = false
+    private var hasLoadedInitialUsage: Boolean = false
 
     init {
         scope.launch {
@@ -99,7 +104,9 @@ class RubricsViewModel(
                 classesRepository.observeClasses(),
                 rubricsRepository.observeRubrics()
             ) { classes, rubrics -> classes to rubrics }
+                .distinctUntilChanged()
                 .collect { (classes, rubrics) ->
+                    if (isBulkSaving) return@collect
                     _uiState.update { state ->
                         val selectedId = state.selectedWorkspaceRubricId
                         val nextSelection = when {
@@ -113,7 +120,9 @@ class RubricsViewModel(
                             selectedWorkspaceRubricId = nextSelection
                         )
                     }
-                    refreshUsageSummaries()
+                    val immediate = !hasLoadedInitialUsage
+                    hasLoadedInitialUsage = true
+                    refreshUsageSummaries(debounceMs = if (immediate) 0L else REACTIVE_USAGE_DEBOUNCE_MS)
                 }
         }
         // Initialize with 3 dummy criteria and 3 levels each as per the design
@@ -541,8 +550,10 @@ class RubricsViewModel(
     fun saveRubric(onComplete: (Boolean) -> Unit) {
         val state = _uiState.value
         _uiState.update { it.copy(isSaving = true) }
-        
+
         scope.launch {
+            isBulkSaving = true
+            var savedSuccessfully = false
             try {
                 val rubricId = rubricsRepository.saveRubric(
                     id = state.editingRubricId,
@@ -625,14 +636,18 @@ class RubricsViewModel(
                         description = state.instructions.takeIf { it.isNotBlank() }
                     )
                 }
-                
+
                 _uiState.update { it.copy(isSaving = false, lastSavedTime = Clock.System.now()) }
-                refreshUsageSummaries()
-                onComplete(true)
+                savedSuccessfully = true
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSaving = false) }
-                onComplete(false)
+            } finally {
+                isBulkSaving = false
             }
+            if (savedSuccessfully) {
+                refreshUsageSummaries(debounceMs = 0L)
+            }
+            onComplete(savedSuccessfully)
         }
     }
 
@@ -837,8 +852,13 @@ class RubricsViewModel(
         )
     }
 
-    private fun refreshUsageSummaries() {
-        scope.launch {
+    private fun refreshUsageSummaries(debounceMs: Long = 0L) {
+        usageRefreshJob?.cancel()
+        usageRefreshJob = scope.launch {
+            if (debounceMs > 0L) {
+                delay(debounceMs)
+            }
+            if (isBulkSaving) return@launch
             usageRefreshMutex.withLock {
                 val currentState = _uiState.value
                 if (currentState.savedRubrics.isEmpty()) {
@@ -893,5 +913,9 @@ class RubricsViewModel(
                 }
             }
         }
+    }
+
+    private companion object {
+        const val REACTIVE_USAGE_DEBOUNCE_MS = 150L
     }
 }

@@ -268,6 +268,68 @@ class RubricsViewModelTest {
         assertEquals("tab-ef", target.tabId)
     }
 
+    @Test
+    fun `saveRubric suppresses intermediate reactive usage refreshes and refreshes once at completion`() = runTest {
+        val rubricsFlow = MutableStateFlow(listOf(sampleRubricDetail(id = 1L, name = "Inicial", classId = 10L)))
+        var evalUsageQueryCount = 0
+        var nextVersion = 1L
+
+        val fakeRubrics = object : RubricsTestFakeRubricsRepository() {
+            override fun observeRubrics(): Flow<List<RubricDetail>> = rubricsFlow
+            override suspend fun listRubrics(): List<RubricDetail> = rubricsFlow.value
+            private fun emitChange() {
+                nextVersion++
+                rubricsFlow.value = listOf(sampleRubricDetail(id = 1L, name = "Editada $nextVersion", classId = 10L))
+            }
+            override suspend fun saveRubric(
+                id: Long?, name: String, description: String?, classId: Long?, teachingUnitId: Long?,
+                createdAtEpochMs: Long, updatedAtEpochMs: Long, deviceId: String?, syncVersion: Long,
+            ): Long {
+                emitChange()
+                return 1L
+            }
+            override suspend fun saveCriterion(
+                id: Long?, rubricId: Long, description: String, weight: Double, order: Int,
+                updatedAtEpochMs: Long, deviceId: String?, syncVersion: Long,
+            ): Long {
+                emitChange()
+                return order.toLong() + 1L
+            }
+            override suspend fun saveLevel(
+                id: Long?, criterionId: Long, name: String, points: Int, description: String?,
+                order: Int, updatedAtEpochMs: Long, deviceId: String?, syncVersion: Long,
+            ): Long {
+                emitChange()
+                return order.toLong() + 10L
+            }
+        }
+        val fakeEvaluations = object : RubricsTestFakeEvaluationsRepository() {
+            override suspend fun listClassEvaluations(classId: Long): List<Evaluation> {
+                evalUsageQueryCount++
+                return emptyList()
+            }
+        }
+
+        val viewModel = createViewModel(
+            rubricsRepository = fakeRubrics,
+            classesRepository = RubricsTestFakeClassesRepository(
+                listOf(SchoolClass(id = 10L, name = "1A", course = 1))
+            ),
+            evaluationsRepository = fakeEvaluations,
+        )
+        advanceUntilIdle()
+        val queriesAfterInit = evalUsageQueryCount
+        assertEquals(1, queriesAfterInit)
+
+        var saved = false
+        viewModel.saveRubric { saved = it }
+        advanceUntilIdle()
+
+        assertTrue(saved)
+        // Solo la consulta de refreshUsageSummaries() final (sin tormenta por cada saveCriterion/saveLevel).
+        assertEquals(queriesAfterInit + 1, evalUsageQueryCount)
+    }
+
     private fun createViewModel(
         rubricsRepository: RubricsRepository = RubricsTestFakeRubricsRepository(),
         classesRepository: ClassesRepository = RubricsTestFakeClassesRepository(),

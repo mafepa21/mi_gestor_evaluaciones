@@ -93,9 +93,14 @@ class RubricBulkEvaluationViewModel(
         _uiState.update { it.copy(isLoading = true, error = null, classId = classId, evaluationId = evaluationId, columnId = columnId, tabId = tabId) }
         
         scope.launch {
-            for (studentId in pendingStudentIds) {
-                if (saveStudentEvaluation(studentId, emitRefresh = false, state = previousState)) {
-                    hasPendingNotebookRefresh = true
+            if (pendingStudentIds.isNotEmpty()) {
+                val previousColumnId = previousState.columnId?.takeIf { it.isNotBlank() }
+                    ?: notebookRepository.getColumnIdForEvaluation(previousState.evaluationId)
+                    ?: "eval_${previousState.evaluationId}"
+                for (studentId in pendingStudentIds) {
+                    if (saveStudentEvaluation(studentId, emitRefresh = false, state = previousState, resolvedColumnId = previousColumnId)) {
+                        hasPendingNotebookRefresh = true
+                    }
                 }
             }
             try {
@@ -356,8 +361,23 @@ class RubricBulkEvaluationViewModel(
                 // cada alumno explicitamente, o marcaria exito y la hoja se
                 // autocerraria (RubricBulkEvaluationSheet observa isSaveSuccessful)
                 // aunque se hubiera perdido la evaluacion de algun alumno.
+                val resolvedColumnId = if (state.assessments.isEmpty()) {
+                    null
+                } else {
+                    state.columnId?.takeIf { it.isNotBlank() }
+                        ?: notebookRepository.getColumnIdForEvaluation(state.evaluationId)
+                        ?: "eval_${state.evaluationId}"
+                }
+                var anySucceeded = false
                 val failedStudentIds = state.assessments.keys.filterNot { studentId ->
-                    saveStudentEvaluation(studentId, emitRefresh = false)
+                    val saved = saveStudentEvaluation(
+                        studentId = studentId,
+                        emitRefresh = false,
+                        state = state,
+                        resolvedColumnId = resolvedColumnId,
+                    )
+                    if (saved) anySucceeded = true
+                    saved
                 }
                 if (failedStudentIds.isEmpty()) {
                     _uiState.update { it.copy(isSaving = false, isSaveSuccessful = true) }
@@ -366,6 +386,9 @@ class RubricBulkEvaluationViewModel(
                     delay(350)
                     _uiState.update { it.copy(isSaveSuccessful = false) }
                 } else {
+                    if (anySucceeded) {
+                        hasPendingNotebookRefresh = true
+                    }
                     _uiState.update {
                         it.copy(
                             isSaving = false,
@@ -384,14 +407,16 @@ class RubricBulkEvaluationViewModel(
     private suspend fun saveStudentEvaluation(
         studentId: Long,
         emitRefresh: Boolean = true,
-        state: BulkRubricEvaluationUiState = _uiState.value
+        state: BulkRubricEvaluationUiState = _uiState.value,
+        resolvedColumnId: String? = null,
     ): Boolean {
         val studentAssessments = state.assessments[studentId] ?: return true
         val score = state.scores[studentId] ?: 0.0
         val selectionsString = studentAssessments.entries.joinToString(",") { "${it.key}:${it.value}" }
 
         return try {
-            val effectiveColumnId = state.columnId?.takeIf { it.isNotBlank() }
+            val effectiveColumnId = resolvedColumnId
+                ?: state.columnId?.takeIf { it.isNotBlank() }
                 ?: notebookRepository.getColumnIdForEvaluation(state.evaluationId)
                 ?: "eval_${state.evaluationId}"
 

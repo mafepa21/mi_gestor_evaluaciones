@@ -163,7 +163,7 @@ struct IOSRootView: View {
         .appOnChange(of: selectionStore.selectedClassId) { newId in
             persistedClassId = Int(newId ?? 0)
             plannerContext.groupId = newId
-            if let newId {
+            if let newId, bridge.currentNotebookClassId != newId {
                 bridge.selectClass(id: newId)
             }
             classSelectionTask?.cancel()
@@ -266,12 +266,13 @@ struct IOSRootView: View {
         // Cambio de pantalla al instante, sin animación (antes un fundido de 0,22 s).
         PerfLog.markScreenSwitch(to: "\(module)")
         activeModule = module
+        let previousClassId = selectionStore.selectedClassId
         if classId != nil || studentId != nil {
             let targetClassId = classId ?? selectionStore.selectedClassId
             let targetStudentId = studentId ?? selectionStore.selectedStudentId
             selectionStore.select(classId: targetClassId, studentId: targetStudentId)
         }
-        if let classId {
+        if let classId, classId == previousClassId, bridge.currentNotebookClassId != classId {
             bridge.selectClass(id: classId)
         }
     }
@@ -1049,7 +1050,8 @@ struct IOSWorkspaceContent: View {
     #endif
 
     let activeModule: AppWorkspaceModule
-    @ObservedObject var layoutState: WorkspaceLayoutState
+    /// Sin observar: solo se reenvía por `.environmentObject(layoutState)`.
+    let layoutState: WorkspaceLayoutState
     @ObservedObject var selectionStore: IOSSelectionStore
     /// Sin observar: solo se pasan a los módulos hijos, que observan su propio store.
     /// Observarlos aquí invalidaba `IOSWorkspaceContent` en cada cambio de guardado o sync.

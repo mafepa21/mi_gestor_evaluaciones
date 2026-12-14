@@ -3,6 +3,27 @@
 Fecha de creación: 2026-05-17
 Propósito: servir como memoria viva del proyecto, recogiendo el estado ejecutivo de la app y los avances significativos que conviene recordar entre conversaciones.
 
+## Avance 2026-12-12 - Fluidez del Cuaderno — Ola 1 (Shell/Toolbar SwiftUI, Grid/Celdas/Fórmulas, KMP ViewModel/Cachés y Tormentas de Recarga)
+
+Resumen:
+- Qué cambio se hizo:
+  1. **Shell, Toolbar y Root SwiftUI (WP-1)**: guardas `setIfChanged` en `WorkspaceLayoutState` (`IPadWorkspaceShell.swift`) y `NotebookMacToolbarActions` (`NotebookMacToolbarBinding.swift`); retirada de `notebookSplitSaveState` e `inspectorSelection?.id` de `NotebookModuleToolbarState.toolbarStateKey`; eliminación de observador redundante de guardado y sombra offscreen en `NotebookModuleView`; desacoplamiento de `layoutState` y deduplicación de `selectClass` en `IOSRootView`; reemplazo de `windowWidth` continuo por booleano `isWideEnoughForShellInspector` y cuantización de `windowSize` a 32 pt en `MacRootView`; cortocircuito en `KmpBridge+Notebook.selectClass(id:force:)`.
+  2. **Grid, Celdas y Fórmulas SwiftUI (WP-2)**: sombras en paneles fijos movidas a fondos opacos en `NotebookDataGrid` (omitidas al redimensionar); eliminación de `@AppStorage` por celda y montaje perezoso de `TextField`/`.focused` solo en la celda activa en `NotebookEditableTableCell`; caché `NSLock` de tokens (256) e índice de columnas por hoja con evaluación directa sobre `Double` en `NotebookFormulaDisplay` y `NotebookModuleDisplayFormatting`.
+  3. **KMP NotebookViewModel, Cachés y Fórmulas (WP-3)**: mutaciones sin cambios de nota omiten recálculo de medias; edición local/rúbricas recalcula por alumno único reutilizando `NotebookRow` intactos; recargas sucias en `Dispatchers.Default`; carga perezosa de evaluaciones y eliminación de `O(S²)` en `applyCalculatedDrafts` (`NotebookViewModel.kt`); caché LRU de pestañas de evaluación en `AverageCache` (`NotebookPerformanceCaches.kt`); reutilización de `AverageCache` en `BuildNotebookSheetUseCase` con `GetNotebookUseCase(computeAverages = false)`; caché LRU de AST sincronizado (256) sin `Regex` por token en `FormulaEvaluator.kt`.
+  4. **Tormentas de Recarga, Snapshot Cache y Precarga (WP-4)**: caché LRU `(classId, dbChangeToken)` en `NotebookRepositorySqlDelight.loadNotebookSnapshot` con `Query.Listener` sobre las 9 consultas fuente, invalidación en `finally` y retirada de `NotebookRefreshBus.emitRefresh()` por fila en `upsertGrade`/`deleteColumn`; resolución única de `effectiveColumnId` y refresco por lote en `RubricBulkEvaluationViewModel`; cortocircuito de `getColumnIdForEvaluation` en `RubricEvaluationViewModel`; supresión/debounce en lotes para `RubricsViewModel` y `StudentsManagerViewModel`; calentamiento real del snapshot en `PreloadClassWorkspaceUseCase`.
+- Por qué importa:
+  - Elimina invalidaciones SwiftUI en cascada al escribir notas, redimensionar ventanas o hacer scroll, evita recálculos `O(S×C)` y tormentas de consultas SQLite en ediciones masivas y acelera la apertura y cambio de grupo en el Cuaderno sin tocar archivos protegidos ni cambiar esquema SQLDelight.
+- Dónde vive el cambio:
+  - Rama `perf/notebook-fluidity-wave1`: `kmp/data/` (`NotebookRepositorySqlDelight.kt` + test), `kmp/shared/` (`NotebookViewModel.kt`, `NotebookPerformanceCaches.kt`, `BuildNotebookSheetUseCase.kt`, `GetNotebookUseCase.kt`, `FormulaEvaluator.kt`, `PreloadClassWorkspaceUseCase.kt`, `RubricBulkEvaluationViewModel.kt`, `RubricEvaluationViewModel.kt`, `RubricsViewModel.kt`, `StudentsManagerViewModel.kt` + 7 suites de test), `kmp/iosApp/App/` (10 archivos SwiftUI/Bridge) y `kmp/iosApp/MacApp/MacRootView.swift`.
+- Validación realizada:
+  - `cd kmp && ./gradlew :shared:desktopTest :data:desktopTest`: BUILD SUCCESSFUL — 542/542 pruebas PASS (252 `:shared` + 290 `:data`, 0 fallos, 0 errores, 0 saltadas).
+  - `xcodebuild` Debug `MiGestorKMPMac` (macosx) y `MiGestorKMPiOS` (`generic/platform=iOS Simulator`): ambos SUCCEEDED.
+  - 0 archivos protegidos modificados. Sin QA manual en dispositivo físico.
+
+Notas para futuras conversaciones:
+- `NotebookViewModel.loadEvaluationsIfNeeded(allowCachedForClass = true)` reutiliza `cachedEvaluations` en recargas de observador cuando hay columnas calculadas; si se crea una evaluación nueva referenciada por `code` (en lugar de `column.id`), se refresca con `selectClass(force = true)`.
+- `NotebookRepositorySqlDelight.upsertGrade` y `deleteColumn` ya no emiten `NotebookRefreshBus.emitRefresh()` por fila: los llamadores masivos deben emitir refresco único al cerrar el lote (los observadores reactivos de SQLDelight siguen recibiendo cambios automáticamente).
+
 ## Avance 2026-12-11 - Optimización Integral Multicapa (Arranque, SwiftUI, KmpBridge, KMP, SQLDelight, SyncLAN e IA Local)
 
 Resumen:

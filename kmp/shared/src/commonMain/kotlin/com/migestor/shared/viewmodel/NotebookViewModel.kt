@@ -150,6 +150,7 @@ class NotebookViewModel(
     private var activeClassId: Long? = null
     private var observerJob: Job? = null
     private var cachedEvaluations: List<Evaluation> = emptyList()
+    private var cachedEvaluationsClassId: Long? = null
 
     // Guardar/instrumentos estructurados dispara varias recargas concurrentes de la misma
     // clase (Swift `refreshCurrentNotebook` + `NotebookRefreshBus` + el observador reactivo de
@@ -229,7 +230,7 @@ class NotebookViewModel(
                     currentState.copy(
                         sheet = currentState.sheet.copy(rows = updatedRows),
                         numericDrafts = _numericDrafts.value
-                    ).withActiveTabAverages()
+                    ).withActiveTabAveragesForStudent(event.studentId)
                 }
             }
         }
@@ -340,10 +341,13 @@ class NotebookViewModel(
         loadJob = scope.launch {
             try {
                 val snapshot = notebookRepository.loadNotebookSnapshot(classId)
-                val evaluations = evaluationsRepository.listClassEvaluations(classId)
+                val evaluations = loadEvaluationsIfNeeded(
+                    classId = classId,
+                    snapshot = snapshot,
+                    allowCachedForClass = false,
+                )
                 if (loadGeneration != myGeneration) return@launch
                 val currentData = _state.value as? NotebookUiState.Data
-                cachedEvaluations = evaluations
                 val freshDataState = if (offloadComputationToBackground) {
                     withContext(Dispatchers.Default) {
                         buildDataState(snapshot, evaluations, currentData)
@@ -363,11 +367,20 @@ class NotebookViewModel(
                     _numericDrafts.update { freshDataState.numericDrafts + it }
                     _textDrafts.update { freshDataState.textDrafts + it }
                     _checkDrafts.update { freshDataState.checkDrafts + it }
-                    _state.value = freshDataState.copy(
+                    val mergedState = freshDataState.copy(
                         numericDrafts = _numericDrafts.value,
                         textDrafts = _textDrafts.value,
                         checkDrafts = _checkDrafts.value
-                    ).withActiveTabAverages()
+                    )
+                    val mergedWithAverages = if (offloadComputationToBackground) {
+                        withContext(Dispatchers.Default) {
+                            mergedState.withActiveTabAverages()
+                        }
+                    } else {
+                        mergedState.withActiveTabAverages()
+                    }
+                    if (loadGeneration != myGeneration) return@launch
+                    _state.value = mergedWithAverages
                 } else {
                     _numericDrafts.value = freshDataState.numericDrafts
                     _textDrafts.value = freshDataState.textDrafts
@@ -412,9 +425,12 @@ class NotebookViewModel(
                     val myGeneration = ++loadGeneration
                     try {
                         val updatedSnapshot = notebookRepository.loadNotebookSnapshot(classId)
-                        val evaluations = evaluationsRepository.listClassEvaluations(classId)
+                        val evaluations = loadEvaluationsIfNeeded(
+                            classId = classId,
+                            snapshot = updatedSnapshot,
+                            allowCachedForClass = true,
+                        )
                         if (loadGeneration != myGeneration) return@onEach
-                        cachedEvaluations = evaluations
                         val freshState = if (offloadComputationToBackground) {
                             withContext(Dispatchers.Default) {
                                 buildDataState(updatedSnapshot, evaluations, currentState)
@@ -433,11 +449,20 @@ class NotebookViewModel(
                             _numericDrafts.update { freshState.numericDrafts + it }
                             _textDrafts.update { freshState.textDrafts + it }
                             _checkDrafts.update { freshState.checkDrafts + it }
-                            _state.value = freshState.copy(
+                            val mergedState = freshState.copy(
                                 numericDrafts = _numericDrafts.value,
                                 textDrafts = _textDrafts.value,
                                 checkDrafts = _checkDrafts.value
-                            ).withActiveTabAverages()
+                            )
+                            val mergedWithAverages = if (offloadComputationToBackground) {
+                                withContext(Dispatchers.Default) {
+                                    mergedState.withActiveTabAverages()
+                                }
+                            } else {
+                                mergedState.withActiveTabAverages()
+                            }
+                            if (loadGeneration != myGeneration) return@onEach
+                            _state.value = mergedWithAverages
                         } else {
                             _numericDrafts.value = freshState.numericDrafts
                             _textDrafts.value = freshState.textDrafts
@@ -610,7 +635,7 @@ class NotebookViewModel(
 
         // Optimismo local: actualizar el ancho en el estado sin recargar el sheet completo.
         // El observer de cambios detectará la persistencia en background.
-        updateDataState { state ->
+        updateDataStateWithoutAverages { state ->
             val updatedTabs = state.sheet.tabs.map {
                 if (it.id == tabId) it.copy(fixedColumnWidth = widthDp) else it
             }
@@ -765,7 +790,7 @@ class NotebookViewModel(
             column.copy(order = index)
         }
 
-        updateDataState { state ->
+        updateDataStateWithoutAverages { state ->
             state.copy(sheet = state.sheet.copy(columns = reorderedColumns))
         }
 
@@ -1089,7 +1114,7 @@ class NotebookViewModel(
         markDirty()
         
         // Optimismo: actualizamos también el sheet localmente si es posible
-        updateDataState { currentState ->
+        updateDataStateForStudent(studentId) { currentState ->
             val updatedRows = currentState.sheet.rows.map { row ->
                 if (row.student.id == studentId) {
                     val column = currentState.sheet.columns.firstOrNull { it.id == columnId }
@@ -1137,7 +1162,7 @@ class NotebookViewModel(
         value: Double?,
         rubricSelections: String?,
     ) {
-        updateDataState { currentState ->
+        updateDataStateForStudent(studentId) { currentState ->
             val updatedRows = currentState.sheet.rows.map { row ->
                 if (row.student.id != studentId) return@map row
                 val updatedCells = row.cells.map { cell ->
@@ -1249,12 +1274,12 @@ class NotebookViewModel(
 
     fun setActiveCell(studentIndex: Int, columnId: String) {
         _activeCell.value = ActiveCell(studentIndex, columnId)
-        updateDataState { it.copy(activeCell = _activeCell.value) }
+        updateDataStateWithoutAverages { it.copy(activeCell = _activeCell.value) }
     }
 
     fun clearActiveCell() {
         _activeCell.value = null
-        updateDataState { it.copy(activeCell = null) }
+        updateDataStateWithoutAverages { it.copy(activeCell = null) }
     }
 
     fun confirmAndAdvance(studentIndex: Int, column: NotebookColumnDefinition, value: String) {
@@ -1269,7 +1294,7 @@ class NotebookViewModel(
         // 2. Advance focus immediately
         val nextIndex = if (studentIndex < visibleRowsFor(currentState).size - 1) studentIndex + 1 else null
         _activeCell.value = nextIndex?.let { ActiveCell(it, column.id) }
-        updateDataState { it.copy(
+        updateDataStateWithoutAverages { it.copy(
             activeCell = _activeCell.value,
             activeCellEditor = null // Cierra el editor si estaba abierto
         ) }
@@ -1309,6 +1334,41 @@ class NotebookViewModel(
         }
     }
 
+    private fun updateDataStateForStudent(
+        studentId: Long,
+        transform: (NotebookUiState.Data) -> NotebookUiState.Data,
+    ) {
+        _state.update { currentState ->
+            if (currentState is NotebookUiState.Data) {
+                transform(currentState).withActiveTabAveragesForStudent(studentId)
+            } else {
+                currentState
+            }
+        }
+    }
+
+    private suspend fun loadEvaluationsIfNeeded(
+        classId: Long,
+        snapshot: NotebookSheet,
+        allowCachedForClass: Boolean,
+    ): List<Evaluation> {
+        val hasCalculatedColumns = snapshot.columns.any {
+            it.type == NotebookColumnType.CALCULATED && !it.formula.isNullOrBlank()
+        }
+        if (!hasCalculatedColumns) {
+            cachedEvaluations = emptyList()
+            cachedEvaluationsClassId = classId
+            return emptyList()
+        }
+        if (allowCachedForClass && cachedEvaluationsClassId == classId && cachedEvaluations.isNotEmpty()) {
+            return cachedEvaluations
+        }
+        val loaded = evaluationsRepository.listClassEvaluations(classId)
+        cachedEvaluations = loaded
+        cachedEvaluationsClassId = classId
+        return loaded
+    }
+
     private fun NotebookUiState.Data.withActiveTabAverages(): NotebookUiState.Data {
         val tabId = activeAverageTabId(sheet.tabs)
         if (NotebookEvaluation.isEvaluationTab(sheet.tabs, tabId)) return withEvaluationAverages(tabId!!)
@@ -1323,14 +1383,95 @@ class NotebookViewModel(
                 numericDrafts = numericDrafts,
             )
         }
+        var anyChanged = false
         val updatedRows = sheet.rows.map { row ->
             val explanation = explanationsByStudentId[row.student.id]
+            val newAverage = explanation?.average
+            if (row.weightedAverage == newAverage &&
+                row.averageExplanation == explanation &&
+                row.evaluationExplanation == null
+            ) {
+                row
+            } else {
+                anyChanged = true
+                row.copy(
+                    weightedAverage = newAverage,
+                    averageExplanation = explanation,
+                    evaluationExplanation = null,
+                )
+            }
+        }
+        if (!anyChanged) return this
+        return copy(sheet = sheet.copy(rows = updatedRows))
+    }
+
+    private fun NotebookUiState.Data.withActiveTabAveragesForStudent(studentId: Long): NotebookUiState.Data {
+        val rowIndex = sheet.rows.indexOfFirst { it.student.id == studentId }
+        if (rowIndex < 0) return this
+        val row = sheet.rows[rowIndex]
+        val tabId = activeAverageTabId(sheet.tabs)
+        val updatedRow = if (NotebookEvaluation.isEvaluationTab(sheet.tabs, tabId)) {
+            val evaluationTabId = tabId!!
+            val familyColumns = NotebookEvaluation.columnsForEvaluation(sheet.tabs, sheet.columns, evaluationTabId)
+            val cached = averageCache.evaluationResultForStudent(
+                row = row,
+                tabs = sheet.tabs,
+                columns = sheet.columns,
+                evaluationTabId = evaluationTabId,
+                numericDrafts = numericDrafts,
+            ) { targetRow ->
+                val evaluation = NotebookEvaluation.explain(
+                    row = targetRow,
+                    tabs = sheet.tabs,
+                    columns = sheet.columns,
+                    evaluationTabId = evaluationTabId,
+                    numericDrafts = numericDrafts,
+                )
+                val pooled = targetRow.computeAverageExplanation(columns = familyColumns, numericDrafts = numericDrafts)
+                CachedEvaluationAverage(
+                    evaluation = evaluation,
+                    averageExplanation = pooled?.copy(average = evaluation?.average),
+                )
+            }
+            val newAverage = cached.evaluation?.average
+            if (row.weightedAverage == newAverage &&
+                row.averageExplanation == cached.averageExplanation &&
+                row.evaluationExplanation == cached.evaluation
+            ) {
+                return this
+            }
             row.copy(
-                weightedAverage = explanation?.average,
+                weightedAverage = newAverage,
+                averageExplanation = cached.averageExplanation,
+                evaluationExplanation = cached.evaluation,
+            )
+        } else {
+            val averageColumns = sheet.columns.filter { columnIsVisibleInAverageTab(it, tabId) }
+            val explanation = averageCache.explanationForStudent(
+                row = row,
+                columns = averageColumns,
+                numericDrafts = numericDrafts,
+            ) { targetRow, _ ->
+                targetRow.computeAverageExplanation(
+                    columns = averageColumns,
+                    numericDrafts = numericDrafts,
+                )
+            }
+            val newAverage = explanation?.average
+            if (row.weightedAverage == newAverage &&
+                row.averageExplanation == explanation &&
+                row.evaluationExplanation == null
+            ) {
+                return this
+            }
+            row.copy(
+                weightedAverage = newAverage,
                 averageExplanation = explanation,
                 evaluationExplanation = null,
             )
         }
+        val updatedRows = sheet.rows.toMutableList()
+        updatedRows[rowIndex] = updatedRow
         return copy(sheet = sheet.copy(rows = updatedRows))
     }
 
@@ -1341,7 +1482,13 @@ class NotebookViewModel(
      */
     private fun NotebookUiState.Data.withEvaluationAverages(evaluationTabId: String): NotebookUiState.Data {
         val familyColumns = NotebookEvaluation.columnsForEvaluation(sheet.tabs, sheet.columns, evaluationTabId)
-        val updatedRows = sheet.rows.map { row ->
+        val cachedByStudentId = averageCache.evaluationResultsByStudent(
+            rows = sheet.rows,
+            tabs = sheet.tabs,
+            columns = sheet.columns,
+            evaluationTabId = evaluationTabId,
+            numericDrafts = numericDrafts,
+        ) { row ->
             val evaluation = NotebookEvaluation.explain(
                 row = row,
                 tabs = sheet.tabs,
@@ -1350,12 +1497,32 @@ class NotebookViewModel(
                 numericDrafts = numericDrafts,
             )
             val pooled = row.computeAverageExplanation(columns = familyColumns, numericDrafts = numericDrafts)
-            row.copy(
-                weightedAverage = evaluation?.average,
+            CachedEvaluationAverage(
+                evaluation = evaluation,
                 averageExplanation = pooled?.copy(average = evaluation?.average),
-                evaluationExplanation = evaluation,
             )
         }
+        var anyChanged = false
+        val updatedRows = sheet.rows.map { row ->
+            val cached = cachedByStudentId[row.student.id]
+            val newAverage = cached?.evaluation?.average
+            val newAverageExplanation = cached?.averageExplanation
+            val newEvaluation = cached?.evaluation
+            if (row.weightedAverage == newAverage &&
+                row.averageExplanation == newAverageExplanation &&
+                row.evaluationExplanation == newEvaluation
+            ) {
+                row
+            } else {
+                anyChanged = true
+                row.copy(
+                    weightedAverage = newAverage,
+                    averageExplanation = newAverageExplanation,
+                    evaluationExplanation = newEvaluation,
+                )
+            }
+        }
+        if (!anyChanged) return this
         return copy(sheet = sheet.copy(rows = updatedRows))
     }
 
@@ -1563,7 +1730,7 @@ class NotebookViewModel(
         val classId = activeClassId ?: return
 
         // Actualización optimista inmediata en memoria para que la UI responda al instante
-        updateDataState { currentState ->
+        updateDataStateWithoutAverages { currentState ->
             val updatedRows = currentState.sheet.rows.map { row ->
                 if (row.student.id == studentId) {
                     val resolvedIcon = if (iconValue?.isBlank() == true) null else iconValue
@@ -1669,7 +1836,7 @@ class NotebookViewModel(
         val classId = activeClassId ?: return
 
         // Optimismo local: reflejar el estado colapsado sin recargar el sheet completo.
-        updateDataState { state ->
+        updateDataStateWithoutAverages { state ->
             val updatedCategories = state.sheet.columnCategories.map {
                 if (it.id == categoryId) it.copy(isCollapsed = isCollapsed) else it
             }
@@ -1723,7 +1890,7 @@ class NotebookViewModel(
             column.copy(order = index)
         }
 
-        updateDataState { state ->
+        updateDataStateWithoutAverages { state ->
             state.copy(sheet = state.sheet.copy(columns = reorderedColumns))
         }
 
@@ -2220,12 +2387,18 @@ class NotebookViewModel(
         evaluations: List<Evaluation>,
         numericDrafts: MutableMap<Pair<Long, String>, String>,
     ) {
-        snapshot.rows.forEach { row ->
-            applyCalculatedDraftsForStudent(
-                studentId = row.student.id,
-                snapshot = snapshot,
+        val calculatedColumns = snapshot.columns.filter {
+            it.type == NotebookColumnType.CALCULATED && !it.formula.isNullOrBlank()
+        }
+        if (calculatedColumns.isEmpty()) return
+
+        for (row in snapshot.rows) {
+            applyCalculatedDraftsForRow(
+                row = row,
+                columns = snapshot.columns,
+                calculatedColumns = calculatedColumns,
                 evaluations = evaluations,
-                numericDrafts = numericDrafts
+                numericDrafts = numericDrafts,
             )
         }
     }
@@ -2236,25 +2409,77 @@ class NotebookViewModel(
         evaluations: List<Evaluation>,
         numericDrafts: MutableMap<Pair<Long, String>, String>,
     ) {
-        val row = snapshot.rows.firstOrNull { it.student.id == studentId } ?: return
         val calculatedColumns = snapshot.columns.filter {
             it.type == NotebookColumnType.CALCULATED && !it.formula.isNullOrBlank()
         }
         if (calculatedColumns.isEmpty()) return
+        val row = snapshot.rows.firstOrNull { it.student.id == studentId } ?: return
+        applyCalculatedDraftsForRow(
+            row = row,
+            columns = snapshot.columns,
+            calculatedColumns = calculatedColumns,
+            evaluations = evaluations,
+            numericDrafts = numericDrafts,
+        )
+    }
 
-        val varsByCode = evaluations.mapNotNull { evaluation ->
-            val value = resolveEvaluationValue(row, evaluation.id, numericDrafts)
-            value?.let { evaluation.code to it }
-        }.toMap()
+    private fun applyCalculatedDraftsForRow(
+        row: NotebookRow,
+        columns: List<NotebookColumnDefinition>,
+        calculatedColumns: List<NotebookColumnDefinition>,
+        evaluations: List<Evaluation>,
+        numericDrafts: MutableMap<Pair<Long, String>, String>,
+    ) {
+        val studentId = row.student.id
+        val cellValueByEvalId = HashMap<Long, Double?>(row.cells.size * 2)
+        for (cell in row.cells) {
+            if (!cellValueByEvalId.containsKey(cell.evaluationId)) {
+                cellValueByEvalId[cell.evaluationId] = cell.value
+            }
+        }
+        val gradeValueByEvalId = HashMap<Long, Double?>(row.persistedGrades.size * 2)
+        val gradeValueByColumnId = HashMap<String, Double?>(row.persistedGrades.size * 2)
+        for (grade in row.persistedGrades) {
+            grade.evaluationId?.let { evalId ->
+                if (!gradeValueByEvalId.containsKey(evalId)) {
+                    gradeValueByEvalId[evalId] = grade.value
+                }
+            }
+            if (!gradeValueByColumnId.containsKey(grade.columnId)) {
+                gradeValueByColumnId[grade.columnId] = grade.value
+            }
+        }
 
-        val varsByColumnId = snapshot.columns.mapNotNull { column ->
-            val value = resolveColumnNumericValue(row, column, numericDrafts)
-            value?.let { column.id to it }
-        }.toMap()
-        val vars = varsByCode + varsByColumnId
+        val vars = HashMap<String, Double>(evaluations.size + columns.size)
+        for (evaluation in evaluations) {
+            val value = resolveEvaluationValue(
+                studentId = studentId,
+                evaluationId = evaluation.id,
+                numericDrafts = numericDrafts,
+                cellValueByEvalId = cellValueByEvalId,
+                gradeValueByEvalId = gradeValueByEvalId,
+                gradeValueByColumnId = gradeValueByColumnId,
+            )
+            if (value != null) {
+                vars[evaluation.code] = value
+            }
+        }
+        for (column in columns) {
+            val value = resolveColumnNumericValue(
+                studentId = studentId,
+                column = column,
+                numericDrafts = numericDrafts,
+                cellValueByEvalId = cellValueByEvalId,
+                gradeValueByEvalId = gradeValueByEvalId,
+                gradeValueByColumnId = gradeValueByColumnId,
+            )
+            if (value != null) {
+                vars[column.id] = value
+            }
+        }
 
-        calculatedColumns.forEach { column ->
-            val formula = column.formula ?: return@forEach
+        for (column in calculatedColumns) {
+            val formula = column.formula ?: continue
             val result = runCatching { formulaEvaluator.evaluate(formula, vars) }.getOrNull()
             if (result != null) {
                 numericDrafts[studentId to column.id] = result.toString()
@@ -2270,32 +2495,36 @@ class NotebookViewModel(
     }
 
     private fun resolveEvaluationValue(
-        row: NotebookRow,
+        studentId: Long,
         evaluationId: Long,
         numericDrafts: Map<Pair<Long, String>, String>,
+        cellValueByEvalId: Map<Long, Double?>,
+        gradeValueByEvalId: Map<Long, Double?>,
+        gradeValueByColumnId: Map<String, Double?>,
     ): Double? {
-        val studentId = row.student.id
         val generatedColumnId = "eval_$evaluationId"
         return parseDraftNumber(numericDrafts[studentId to generatedColumnId])
-            ?: row.cells.firstOrNull { it.evaluationId == evaluationId }?.value
-            ?: row.persistedGrades.firstOrNull { it.evaluationId == evaluationId }?.value
-            ?: row.persistedGrades.firstOrNull { it.columnId == generatedColumnId }?.value
+            ?: cellValueByEvalId[evaluationId]
+            ?: gradeValueByEvalId[evaluationId]
+            ?: gradeValueByColumnId[generatedColumnId]
     }
 
     private fun resolveColumnNumericValue(
-        row: NotebookRow,
+        studentId: Long,
         column: NotebookColumnDefinition,
         numericDrafts: Map<Pair<Long, String>, String>,
+        cellValueByEvalId: Map<Long, Double?>,
+        gradeValueByEvalId: Map<Long, Double?>,
+        gradeValueByColumnId: Map<String, Double?>,
     ): Double? {
-        val studentId = row.student.id
         return parseDraftNumber(numericDrafts[studentId to column.id])
             ?: column.evaluationId?.let { evalId ->
                 parseDraftNumber(numericDrafts[studentId to "eval_$evalId"])
-                    ?: row.cells.firstOrNull { it.evaluationId == evalId }?.value
-                    ?: row.persistedGrades.firstOrNull { it.columnId == column.id }?.value
-                    ?: row.persistedGrades.firstOrNull { it.evaluationId == evalId }?.value
+                    ?: cellValueByEvalId[evalId]
+                    ?: gradeValueByColumnId[column.id]
+                    ?: gradeValueByEvalId[evalId]
             }
-            ?: row.persistedGrades.firstOrNull { it.columnId == column.id }?.value
+            ?: gradeValueByColumnId[column.id]
     }
 
     private fun parseDraftNumber(raw: String?): Double? {

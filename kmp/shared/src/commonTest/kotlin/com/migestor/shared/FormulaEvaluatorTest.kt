@@ -126,4 +126,12 @@ class FormulaEvaluatorTest {
         assertEquals(8.25, evaluator.evaluate("REDONDEAR(8,245;2)", emptyMap()))
         assertEquals(-9.0, evaluator.evaluate("REDONDEAR(-8,5;0)", emptyMap()))
     }
+
+    @Test
+    fun `reuses parsed formula safely across different student variable maps`() {
+        val formula = "=REDONDEAR(([eval_1] * 0,4) + ([eval_2] * 0,6); 2)"
+        assertEquals(6.8, evaluator.evaluate(formula, mapOf("eval_1" to 8.0, "eval_2" to 6.0)))
+        assertEquals(9.2, evaluator.evaluate(formula, mapOf("eval_1" to 8.0, "eval_2" to 10.0)))
+        assertEquals(4.6, evaluator.evaluate(formula, mapOf("eval_1" to 4.0, "eval_2" to 5.0)))
+    }
 }

@@ -47,6 +47,7 @@ struct WebSubmissionsWorkspaceView: View {
     @State private var importing = false
     @State private var collecting = false
     @State private var revoking = false
+    @State private var reopening = false
 
     @State private var selectedGroupFilter = "all"
     @State private var statusFilter: WebSubmissionTaskFilter = .active
@@ -63,6 +64,7 @@ struct WebSubmissionsWorkspaceView: View {
     @State private var passportTask: WebSubmissionTaskInfo?
     @State private var peerTask: WebSubmissionTaskInfo?
     @State private var taskToRevoke: WebSubmissionTaskInfo?
+    @State private var taskToReopen: WebSubmissionTaskInfo?
     @State private var selectedDetailTaskId: String?
     @State private var compactDetailTask: WebSubmissionTaskInfo?
     @State private var loadingLinksTaskId: String?
@@ -229,6 +231,15 @@ struct WebSubmissionsWorkspaceView: View {
                 }
             )
         }
+        .sheet(item: $taskToReopen) { task in
+            WebSubmissionReopenSheet(
+                task: task,
+                isSubmitting: reopening,
+                onConfirm: { newExpiry in
+                    Task { await reopen(task, newExpiresAt: newExpiry) }
+                }
+            )
+        }
         .sheet(item: $compactDetailTask) { task in
             NavigationStack {
                 detailPane(for: task)
@@ -335,12 +346,17 @@ struct WebSubmissionsWorkspaceView: View {
             HStack(alignment: .top, spacing: 16) {
                 titleBlock
                 Spacer(minLength: 16)
-                creationControls
+                wideCreationControls(fixedWidth: true)
             }
 
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 titleBlock
-                creationControls
+                wideCreationControls(fixedWidth: true)
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                titleBlock
+                stackedCreationControls
             }
         }
     }
@@ -400,24 +416,25 @@ struct WebSubmissionsWorkspaceView: View {
         }
     }
 
-    private var creationControls: some View {
-        ViewThatFits(in: .horizontal) {
+    private func wideCreationControls(fixedWidth: Bool) -> some View {
+        HStack(spacing: 8) {
+            checkInboxButton
+            portalButton
+            newTaskButton
+            moreActionsMenu
+        }
+        .fixedSize(horizontal: fixedWidth, vertical: false)
+    }
+
+    private var stackedCreationControls: some View {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                checkInboxButton
-                portalButton
                 newTaskButton
                 moreActionsMenu
             }
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    newTaskButton
-                    moreActionsMenu
-                }
-                HStack(spacing: 8) {
-                    checkInboxButton
-                    portalButton
-                }
+            HStack(spacing: 8) {
+                checkInboxButton
+                portalButton
             }
         }
     }
@@ -584,8 +601,10 @@ struct WebSubmissionsWorkspaceView: View {
                 HStack(spacing: 8) {
                     statusPicker
                         .labelsHidden()
+                        .fixedSize(horizontal: true, vertical: false)
                     groupPicker
                         .labelsHidden()
+                        .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 0)
                 }
 
@@ -632,7 +651,7 @@ struct WebSubmissionsWorkspaceView: View {
             tracking: trackingByFormInstanceId[task.formInstanceId] ?? WebTaskTrackingState(),
             isLoadingLinks: loadingLinksTaskId == task.formInstanceId,
             isCollecting: collecting,
-            isBusy: revoking || bulkProcessing,
+            isBusy: revoking || bulkProcessing || reopening,
             hasInbox: WebSubmissionInbox.readToken(formInstanceId: task.formInstanceId) != nil,
             onCollect: {
                 Task { await collectFromInbox() }
@@ -669,6 +688,9 @@ struct WebSubmissionsWorkspaceView: View {
             },
             onRevoke: {
                 taskToRevoke = task
+            },
+            onReopen: {
+                taskToReopen = task
             }
         )
     }
@@ -778,8 +800,10 @@ struct WebSubmissionsWorkspaceView: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
                     statusLabel
+                        .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 8)
                     actionButtons
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
@@ -1366,6 +1390,26 @@ struct WebSubmissionsWorkspaceView: View {
         }
     }
 
+    private func reopen(_ task: WebSubmissionTaskInfo, newExpiresAt: Date) async {
+        reopening = true
+        defer { reopening = false }
+        do {
+            try await bridge.reopenWebForm(
+                formInstanceId: task.formInstanceId,
+                newExpiresAt: newExpiresAt,
+                baseURL: baseURL
+            )
+            taskToReopen = nil
+            statusFilter = .active
+            selectedDetailTaskId = task.formInstanceId
+            importSummaryHasWarning = false
+            importSummary = "Tarea «\(task.title)» reabierta hasta el \(newExpiresAt.formatted(date: .abbreviated, time: .shortened)). Los enlaces existentes vuelven a funcionar."
+            await reload()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     private func restore(_ tasks: [WebSubmissionTaskInfo]) async {
         let targets = tasks.filter(\.isArchived)
         guard !targets.isEmpty else { return }
@@ -1555,5 +1599,102 @@ struct WebSubmissionsIPadInfoView: View {
         .frame(maxWidth: 620, alignment: .leading)
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// Hoja compacta y adaptativa para reabrir una tarea caducada o revocada ampliando su fecha límite.
+private struct WebSubmissionReopenSheet: View {
+    let task: WebSubmissionTaskInfo
+    let isSubmitting: Bool
+    let onConfirm: (Date) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedDate: Date = Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date().addingTimeInterval(7 * 86_400)
+
+    private var minDate: Date {
+        Date().addingTimeInterval(300)
+    }
+
+    private var maxDate: Date {
+        Date().addingTimeInterval(364 * 86_400)
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Reabrir y ampliar plazo")
+                        .font(.title3.weight(.bold))
+                    Text("\(task.groupName) · \(task.title)")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Ampliar rápidamente")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 8) {
+                        presetButton("+3 días", days: 3)
+                        presetButton("+1 semana", days: 7)
+                        presetButton("+2 semanas", days: 14)
+                    }
+                }
+
+                DatePicker(
+                    "Nueva fecha límite",
+                    selection: $selectedDate,
+                    in: minDate...maxDate,
+                    displayedComponents: [.date, .hourAndMinute]
+                )
+
+                Label(
+                    "Los enlaces ya enviados al alumnado seguirán siendo válidos y el buzón volverá a aceptar entregas hasta la nueva fecha.",
+                    systemImage: "info.circle"
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+                Spacer(minLength: 0)
+
+                HStack {
+                    Spacer()
+                    Button("Cancelar") { dismiss() }
+                        .buttonStyle(.bordered)
+                        .disabled(isSubmitting)
+                    Button {
+                        onConfirm(selectedDate)
+                    } label: {
+                        if isSubmitting {
+                            ProgressView()
+                                .controlSize(.small)
+                        } else {
+                            Text("Reabrir tarea")
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(isSubmitting || selectedDate <= Date())
+                }
+            }
+            .padding(24)
+            #if os(macOS)
+            .frame(width: 460, height: 340)
+            #else
+            .presentationDetents([.medium, .large])
+            #endif
+        }
+    }
+
+    private func presetButton(_ label: String, days: Int) -> some View {
+        Button(label) {
+            if let next = Calendar.current.date(byAdding: .day, value: days, to: Date()) {
+                selectedDate = next
+            }
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
     }
 }

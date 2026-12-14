@@ -198,4 +198,19 @@ final class WebSubmissionInboxTests: XCTestCase {
             "Una tarea revocada no se comprueba automáticamente"
         )
     }
+
+    func testExtraerTokenDepositoDeHojaDeEnlaces() {
+        let token = String(repeating: "A", count: 43)
+        let hoja = """
+        Autoevaluación 3º ESO
+        Ana García: https://projectosef.alwaysdata.net/#f=FORM-123&a=ALIAS12345678901234567&b=\(token)&m=abc
+        """
+        XCTAssertEqual(
+            WebSubmissionPrivateLinksStore.extractDepositToken(from: hoja, formInstanceId: "FORM-123"),
+            token
+        )
+        XCTAssertNil(
+            WebSubmissionPrivateLinksStore.extractDepositToken(from: hoja, formInstanceId: "OTRO-FORM")
+        )
+    }
 }

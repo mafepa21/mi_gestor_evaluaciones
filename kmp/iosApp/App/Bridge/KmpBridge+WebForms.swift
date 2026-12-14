@@ -206,6 +206,75 @@ extension KmpBridge {
         notifyWebSubmissionsSyncNeeded()
     }
 
+    /// Reabre una tarea caducada o revocada ampliando su fecha límite sin cambiar
+    /// claves ni enlaces: si tiene buzón, actualiza `expiresAt` en `buzon.php` con
+    /// la misma clave de lectura y depósito, y luego hace UPDATE seguro en local.
+    func reopenWebForm(
+        formInstanceId: String,
+        newExpiresAt: Date,
+        baseURL: String
+    ) async throws {
+        let now = Date()
+        guard newExpiresAt > now.addingTimeInterval(60) else {
+            throw NSError(
+                domain: "WebSubmissions",
+                code: 400,
+                userInfo: [NSLocalizedDescriptionKey: "La nueva fecha límite debe ser posterior al momento actual."]
+            )
+        }
+        let maxExpiry = now.addingTimeInterval(364 * 86_400)
+        let clampedExpiry = min(newExpiresAt, maxExpiry)
+
+        guard (try await container.webSubmissionsRepository.getFormInstance(formInstanceId: formInstanceId)) != nil else {
+            throw NSError(
+                domain: "WebSubmissions",
+                code: 404,
+                userInfo: [NSLocalizedDescriptionKey: "No se encontró la tarea web que se quiere reabrir."]
+            )
+        }
+
+        if let readToken = WebSubmissionInbox.readToken(formInstanceId: formInstanceId), !baseURL.isEmpty {
+            guard let accountKey = WebSubmissionInbox.accountKey else {
+                throw WebSubmissionInbox.InboxError.noAccountKey
+            }
+            guard let depositToken = WebSubmissionPrivateLinksStore.readDepositToken(formInstanceId: formInstanceId) else {
+                throw NSError(
+                    domain: "WebSubmissions",
+                    code: 404,
+                    userInfo: [NSLocalizedDescriptionKey: "No se encontró la hoja privada de enlaces en este dispositivo para reactivar el buzón. Reabre desde el Mac donde se publicó o vuelve a publicar la tarea."]
+                )
+            }
+            let aliases = try await container.webSubmissionsRepository
+                .listAliases(formInstanceId: formInstanceId)
+                .map(\.alias)
+            guard !aliases.isEmpty else {
+                throw NSError(
+                    domain: "WebSubmissions",
+                    code: 404,
+                    userInfo: [NSLocalizedDescriptionKey: "Esta tarea no tiene enlaces de alumnado registrados."]
+                )
+            }
+            try await WebSubmissionInboxClient(url: WebSubmissionInbox.url(baseURL: baseURL)).register(
+                formInstanceId: formInstanceId,
+                accountKey: accountKey,
+                depositToken: depositToken,
+                readToken: readToken,
+                expiresAt: clampedExpiry,
+                aliases: aliases
+            )
+        }
+
+        let nowMs = Int64(now.timeIntervalSince1970 * 1000)
+        let newExpiresMs = Int64(clampedExpiry.timeIntervalSince1970 * 1000)
+        try await container.webSubmissionsRepository.extendFormInstanceDeadline(
+            formInstanceId: formInstanceId,
+            newExpiresAtEpochMs: newExpiresMs,
+            updatedAtEpochMs: nowMs
+        )
+        schedulePortalRepublish(formInstanceIds: [formInstanceId])
+        notifyWebSubmissionsSyncNeeded()
+    }
+
     func notifyWebSubmissionsSyncNeeded() {
         #if os(iOS)
         triggerAutoSyncSoon(delayNanoseconds: 250_000_000)

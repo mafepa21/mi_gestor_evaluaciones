@@ -216,26 +216,38 @@ struct MacAttendanceView: View {
         return components.joined(separator: "|")
     }
 
+    @State private var attendanceWidth: CGFloat = 1000
+
+    private var responsiveInspectorWidth: CGFloat {
+        min(360, max(300, attendanceWidth * 0.30))
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: MacAppStyle.sectionSpacing) {
+            VStack(alignment: .leading, spacing: mode == .matrix ? 8 : MacAppStyle.sectionSpacing) {
                 header
                 metricsStrip
                 mainContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(MacAppStyle.pagePadding)
+            .padding(mode == .matrix ? 12 : MacAppStyle.pagePadding)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             if isAttendanceInspectorVisible {
                 Divider()
                 inspector
-                    .frame(width: 360)
+                    .frame(width: responsiveInspectorWidth)
                     .background(MacAppStyle.cardBackground)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .background(MacAppStyle.pageBackground)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            (proxy.size.width / 16).rounded(.down) * 16
+        } action: { newWidth in
+            guard newWidth > 0, newWidth != attendanceWidth else { return }
+            attendanceWidth = newWidth
+        }
         .background(
             Button("") { Task { await markAllPresent() } }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
@@ -281,17 +293,24 @@ struct MacAttendanceView: View {
         }
     }
 
+    @ViewBuilder
     private var header: some View {
-        VStack(alignment: .leading, spacing: MacAppStyle.sectionSpacing) {
-            MacPremiumModuleHeader(
-                title: "Asistencia",
-                subtitle: selectedClass?.name ?? "Todos los cursos",
-                state: attendanceOperationState
-            )
+        // En la sábana (matrix), la toolbar ya muestra modo/curso/filtros y la sábana
+        // tiene su propia barra de rango y leyenda: evitamos duplicar cabecera grande.
+        if mode != .matrix {
+            VStack(alignment: .leading, spacing: 10) {
+                MacPremiumModuleHeader(
+                    title: "Asistencia",
+                    subtitle: selectedClass?.name ?? "Todos los cursos",
+                    state: attendanceOperationState
+                )
 
-            if !criticalAlerts.isEmpty {
-                criticalAlertsRow
+                if !criticalAlerts.isEmpty {
+                    criticalAlertsRow
+                }
             }
+        } else if !criticalAlerts.isEmpty {
+            criticalAlertsRow
         }
     }
 
@@ -1031,8 +1050,8 @@ struct MacAttendanceView: View {
     }
 
     private func inspectorStatusContent(record: KmpBridge.AttendanceRecordSnapshot?) -> some View {
-        HStack(spacing: 8) {
-            let status = record?.status ?? ""
+        let status = record?.status ?? ""
+        let pills = HStack(spacing: 8) {
             MacStatusPill(
                 label: status.isEmpty ? "Sin registro" : statusLabel(status),
                 isActive: !status.isEmpty,
@@ -1041,14 +1060,35 @@ struct MacAttendanceView: View {
             if record?.followUpRequired == true {
                 MacStatusPill(label: "Seguimiento", isActive: true, tint: MacAppStyle.warningTint)
             }
-            if !status.isEmpty, let student = selectedStudent {
-                Button {
-                    Task { await updateAttendance(for: student, status: "") }
-                } label: {
-                    Label("Desmarcar", systemImage: "arrow.counterclockwise")
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                pills.fixedSize(horizontal: true, vertical: false)
+                if !status.isEmpty, let student = selectedStudent {
+                    Button {
+                        Task { await updateAttendance(for: student, status: "") }
+                    } label: {
+                        Label("Desmarcar", systemImage: "arrow.counterclockwise")
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .fixedSize(horizontal: true, vertical: false)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                pills
+                if !status.isEmpty, let student = selectedStudent {
+                    Button {
+                        Task { await updateAttendance(for: student, status: "") }
+                    } label: {
+                        Label("Desmarcar", systemImage: "arrow.counterclockwise")
+                            .lineLimit(1)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
             }
         }
     }

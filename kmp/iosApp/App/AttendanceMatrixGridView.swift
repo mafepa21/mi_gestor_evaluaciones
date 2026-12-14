@@ -168,34 +168,69 @@ struct AttendanceMatrixGridView: View {
 
     // MARK: - Top Controls
     private var topControlBar: some View {
-        HStack(spacing: 12) {
-            Picker("Rango", selection: $selectedRange) {
-                ForEach(AttendanceMatrixRange.allCases) { range in
-                    Text(range.rawValue).tag(range)
-                }
+        let rangePicker = Picker("Rango", selection: $selectedRange) {
+            ForEach(AttendanceMatrixRange.allCases) { range in
+                Text(range.rawValue).tag(range)
             }
-            .pickerStyle(.segmented)
-            .frame(maxWidth: 360)
+        }
+        .pickerStyle(.segmented)
 
-            IOSSearchField(text: $searchText, placeholder: "Buscar alumno…")
-                .frame(minWidth: 160, maxWidth: 260)
+        let searchControl = IOSSearchField(text: $searchText, placeholder: "Buscar alumno…")
 
-            Spacer()
+        let markTodayButton = Button {
+            Task { await markTodayAllPresent() }
+        } label: {
+            Label("Todos presentes hoy", systemImage: "checkmark.circle")
+                .lineLimit(1)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.capsule)
+        .tint(AppleDesignSystem.success)
+        .keyboardShortcut("p", modifiers: [.command, .shift])
+        .disabled(todayMarkableDrafts().isEmpty)
 
-            Button {
-                Task { await markTodayAllPresent() }
-            } label: {
-                Label("Todos presentes hoy", systemImage: "checkmark.circle")
-            }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
-            .tint(AppleDesignSystem.success)
-            .keyboardShortcut("p", modifiers: [.command, .shift])
-            .disabled(todayMarkableDrafts().isEmpty)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                rangePicker
+                    .frame(maxWidth: 320)
+                    .fixedSize(horizontal: true, vertical: false)
 
-            ViewThatFits(in: .horizontal) {
+                searchControl
+                    .frame(minWidth: 160, maxWidth: 240)
+
+                Spacer(minLength: 8)
+
+                markTodayButton
+                    .fixedSize(horizontal: true, vertical: false)
+
                 copySummaryButton(iconOnly: false)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            HStack(spacing: 10) {
+                rangePicker
+                    .frame(maxWidth: 280)
+                    .fixedSize(horizontal: true, vertical: false)
+
+                searchControl
+                    .frame(minWidth: 130, maxWidth: 220)
+
+                Spacer(minLength: 6)
+
+                markTodayButton
+                    .fixedSize(horizontal: true, vertical: false)
+
                 copySummaryButton(iconOnly: true)
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                rangePicker
+                HStack(spacing: 8) {
+                    searchControl
+                    markTodayButton
+                    copySummaryButton(iconOnly: true)
+                }
             }
         }
     }
@@ -219,29 +254,35 @@ struct AttendanceMatrixGridView: View {
 
     // MARK: - Legend Bar
     private var legendBar: some View {
-        HStack(spacing: 8) {
-            Text("Leyenda:")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.secondary)
-
-            ForEach(AttendanceStatusOption.all) { option in
-                HStack(spacing: 4) {
-                    Text(option.shortLabel)
-                        .font(.system(.caption2, design: .rounded).weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 16, height: 16)
-                        .background(Circle().fill(option.color))
-                    Text(option.label)
-                        .font(.caption2)
+        HStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Text("Leyenda:")
+                        .font(.caption2.weight(.bold))
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
+
+                    ForEach(AttendanceStatusOption.all) { option in
+                        HStack(spacing: 4) {
+                            Text(option.shortLabel)
+                                .font(.system(.caption2, design: .rounded).weight(.bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 16, height: 16)
+                                .background(Circle().fill(option.color))
+                            Text(option.label)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
                 }
             }
 
-            Spacer()
-
-            Text("\(uniqueDates.count) sesiones registradas")
+            Text("\(uniqueDates.count) sesiones")
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
         }
     }
 

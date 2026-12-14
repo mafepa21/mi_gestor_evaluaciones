@@ -638,7 +638,7 @@ struct MacRootView: View {
             // Módulo propio en la barra lateral: es trabajo diario, no soporte.
             // Antes vivía aparcado en Ajustes → Diagnóstico.
             WebSubmissionsWorkspaceView()
-                .padding(24)
+                .padding(16)
                 .kmpBridgeEnvironment(session.bridge)
         case .meetings:
             MacMeetingsView(bridge: session.bridge)
@@ -767,7 +767,7 @@ struct MacRootView: View {
                 ))
                 .textFieldStyle(.roundedBorder)
                 .focused($isNotebookSearchFocused)
-                .frame(minWidth: 160, idealWidth: 220, maxWidth: 260)
+                .frame(minWidth: 140, idealWidth: 190, maxWidth: 240)
             }
         }
 
@@ -801,6 +801,8 @@ struct MacRootView: View {
                 Text(activeNotebookClassLabel)
                     .fontWeight(.medium)
                     .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 220, alignment: .leading)
             }
         }
         .menuStyle(.button)
@@ -1068,6 +1070,8 @@ struct MacRootView: View {
                 } label: {
                     Label(attendanceSelectedClassLabel, systemImage: "rectangle.3.group")
                         .lineLimit(1)
+                        .truncationMode(.tail)
+                        .frame(maxWidth: 180, alignment: .leading)
                 }
                 .menuStyle(.button)
 
@@ -1095,6 +1099,8 @@ struct MacRootView: View {
                     } label: {
                         Label(attendanceSelectedSessionLabel, systemImage: attendanceToolbarActions.sessions.count > 1 ? "calendar.badge.clock" : "calendar")
                             .lineLimit(1)
+                            .truncationMode(.tail)
+                            .frame(maxWidth: 180, alignment: .leading)
                     }
                     .menuStyle(.button)
                     .disabled(attendanceToolbarActions.sessions.count <= 1)

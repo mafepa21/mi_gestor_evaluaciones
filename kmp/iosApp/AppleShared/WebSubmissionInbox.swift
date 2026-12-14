@@ -105,6 +105,33 @@ enum WebSubmissionInbox {
         loadToken(name: readTokenName(formInstanceId: formInstanceId))
     }
 
+    /// Ventana en la que el servidor conserva un formulario tras caducar (`DIAS_TRAS_CADUCAR = 7`
+    /// en `purgar.php`), con 1 día de margen para diferencias horarias o la purga diaria.
+    static let expiredCollectionGraceSeconds: TimeInterval = 8 * 86_400
+
+    /// Indica si una tarea debe comprobarse en el buzón del servidor.
+    ///
+    /// Las tareas activas se comprueban siempre. Las caducadas también durante la ventana de
+    /// retención del servidor, para recoger entregas hechas antes del cierre cuando el docente
+    /// abre la app después de vencer el plazo.
+    static func shouldCollectFromInbox(
+        status: WebSubmissionTaskStatus,
+        isArchived: Bool,
+        expiresAtEpochMs: Int64,
+        now: Date = Date()
+    ) -> Bool {
+        guard !isArchived else { return false }
+        switch status {
+        case .active:
+            return true
+        case .expired:
+            let expiresAt = Date(timeIntervalSince1970: Double(expiresAtEpochMs) / 1000)
+            return now.timeIntervalSince(expiresAt) <= expiredCollectionGraceSeconds
+        case .revoked:
+            return false
+        }
+    }
+
     // MARK: - Errores
 
     enum InboxError: LocalizedError, Equatable {

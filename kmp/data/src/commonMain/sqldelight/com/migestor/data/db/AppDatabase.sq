@@ -3095,6 +3095,11 @@ UPDATE web_form_instances SET archived = 1, updated_at_epoch_ms = ? WHERE form_i
 restoreArchivedWebFormInstance:
 UPDATE web_form_instances SET archived = 0, updated_at_epoch_ms = ? WHERE form_instance_id = ?;
 
+extendWebFormInstanceDeadline:
+UPDATE web_form_instances
+SET expires_at_epoch_ms = ?, revoked = 0, archived = 0, updated_at_epoch_ms = ?
+WHERE form_instance_id = ?;
+
 deleteWebFormInstance:
 DELETE FROM web_form_instances WHERE form_instance_id = ?;
 

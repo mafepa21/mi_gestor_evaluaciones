@@ -25,6 +25,7 @@ struct WebSubmissionTaskDetailPane: View {
     let onArchive: () -> Void
     let onRestore: () -> Void
     let onRevoke: () -> Void
+    let onReopen: () -> Void
 
     @State private var studentFilter: StudentFilter = .all
     @State private var studentSearch = ""
@@ -73,12 +74,17 @@ struct WebSubmissionTaskDetailPane: View {
             HStack(alignment: .top, spacing: 16) {
                 headerTitleBlock
                 Spacer(minLength: 8)
-                headerActions
+                headerActions(fixedWidth: true)
             }
 
             VStack(alignment: .leading, spacing: 12) {
                 headerTitleBlock
-                headerActions
+                headerActions(fixedWidth: true)
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                headerTitleBlock
+                headerActions(fixedWidth: false)
             }
         }
     }
@@ -108,7 +114,7 @@ struct WebSubmissionTaskDetailPane: View {
         }
     }
 
-    private var headerActions: some View {
+    private func headerActions(fixedWidth: Bool) -> some View {
         HStack(spacing: 8) {
             if task.isPassport {
                 Button {
@@ -141,6 +147,10 @@ struct WebSubmissionTaskDetailPane: View {
                 Button("Abrir carpeta en Finder") { onRevealFolder() }
                 #endif
                 Button("Copiar todos los enlaces") { onCopyAllLinks() }
+                if task.status != .active && !task.isArchived {
+                    Divider()
+                    Button("Reabrir y ampliar plazo…") { onReopen() }
+                }
                 Divider()
                 if task.isArchived {
                     Button("Restaurar en la bandeja") { onRestore() }
@@ -159,6 +169,7 @@ struct WebSubmissionTaskDetailPane: View {
             .help("Más acciones")
             .disabled(isBusy)
         }
+        .fixedSize(horizontal: fixedWidth, vertical: false)
     }
 
     private func tag(_ text: String, color: Color) -> some View {
@@ -349,6 +360,10 @@ struct WebSubmissionTaskDetailPane: View {
         )
     }
 
+    private var showsReopenPrimaryAction: Bool {
+        task.status == .expired && !task.isArchived
+    }
+
     private var showsReminderPrimaryAction: Bool {
         task.status == .active && !task.isArchived && !pendingStudentIds.isEmpty && anyEmailSent
     }
@@ -359,41 +374,58 @@ struct WebSubmissionTaskDetailPane: View {
 
     @ViewBuilder
     private var primaryActionsBar: some View {
-        let hasAnyAction = showsReminderPrimaryAction || showsInitialEmailPrimaryAction || canCollectInbox
+        let hasAnyAction = showsReopenPrimaryAction || showsReminderPrimaryAction || showsInitialEmailPrimaryAction || canCollectInbox
         if hasAnyAction || tracking.lastInboxCheckAtEpochMs != nil {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    primaryActionButton
-                    secondaryEmailButton
-                    collectInboxButton
+                    primaryActionButton(fixedWidth: true)
+                    secondaryEmailButton(fixedWidth: true)
+                    collectInboxButton(fixedWidth: true)
                     Spacer(minLength: 8)
-                    lastInboxCheckLabel
+                    lastInboxCheckLabel(fixedWidth: true)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
-                        primaryActionButton
-                        secondaryEmailButton
-                        collectInboxButton
+                        primaryActionButton(fixedWidth: true)
+                        secondaryEmailButton(fixedWidth: true)
+                        collectInboxButton(fixedWidth: true)
                     }
-                    lastInboxCheckLabel
+                    lastInboxCheckLabel(fixedWidth: false)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {
-                    primaryActionButton
+                    primaryActionButton(fixedWidth: true)
                     HStack(spacing: 8) {
-                        secondaryEmailButton
-                        collectInboxButton
+                        secondaryEmailButton(fixedWidth: true)
+                        collectInboxButton(fixedWidth: true)
                     }
-                    lastInboxCheckLabel
+                    lastInboxCheckLabel(fixedWidth: false)
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    primaryActionButton(fixedWidth: false)
+                    secondaryEmailButton(fixedWidth: false)
+                    collectInboxButton(fixedWidth: false)
+                    lastInboxCheckLabel(fixedWidth: false)
                 }
             }
         }
     }
 
     @ViewBuilder
-    private var primaryActionButton: some View {
-        if showsReminderPrimaryAction {
+    private func primaryActionButton(fixedWidth: Bool) -> some View {
+        if showsReopenPrimaryAction {
+            Button {
+                onReopen()
+            } label: {
+                Label("Reabrir y ampliar plazo…", systemImage: "calendar.badge.plus")
+                    .lineLimit(1)
+            }
+            .buttonStyle(.borderedProminent)
+            .fixedSize(horizontal: fixedWidth, vertical: false)
+            .disabled(isBusy)
+        } else if showsReminderPrimaryAction {
             Button {
                 onSendEmails(.reminder, pendingEligibleIds)
             } label: {
@@ -401,6 +433,7 @@ struct WebSubmissionTaskDetailPane: View {
                     .lineLimit(1)
             }
             .buttonStyle(.borderedProminent)
+            .fixedSize(horizontal: fixedWidth, vertical: false)
             .disabled(isBusy || isLoadingLinks || links.isEmpty)
         } else if showsInitialEmailPrimaryAction {
             Button {
@@ -410,12 +443,13 @@ struct WebSubmissionTaskDetailPane: View {
                     .lineLimit(1)
             }
             .buttonStyle(.borderedProminent)
+            .fixedSize(horizontal: fixedWidth, vertical: false)
             .disabled(isBusy || isLoadingLinks || links.isEmpty)
         }
     }
 
     @ViewBuilder
-    private var secondaryEmailButton: some View {
+    private func secondaryEmailButton(fixedWidth: Bool) -> some View {
         if showsReminderPrimaryAction {
             Button {
                 onSendEmails(.initial, nil)
@@ -424,12 +458,13 @@ struct WebSubmissionTaskDetailPane: View {
                     .lineLimit(1)
             }
             .buttonStyle(.bordered)
+            .fixedSize(horizontal: fixedWidth, vertical: false)
             .disabled(isBusy || isLoadingLinks || links.isEmpty)
         }
     }
 
     @ViewBuilder
-    private var collectInboxButton: some View {
+    private func collectInboxButton(fixedWidth: Bool) -> some View {
         if canCollectInbox {
             Button {
                 onCollect()
@@ -441,17 +476,19 @@ struct WebSubmissionTaskDetailPane: View {
                 .lineLimit(1)
             }
             .buttonStyle(.bordered)
+            .fixedSize(horizontal: fixedWidth, vertical: false)
             .disabled(isCollecting || isBusy)
         }
     }
 
     @ViewBuilder
-    private var lastInboxCheckLabel: some View {
+    private func lastInboxCheckLabel(fixedWidth: Bool) -> some View {
         if let lastCheck = tracking.lastInboxCheckAtEpochMs {
             Text("Comprobado: \(Date(timeIntervalSince1970: Double(lastCheck) / 1000).formatted(date: .omitted, time: .shortened))")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                .fixedSize(horizontal: fixedWidth, vertical: false)
         }
     }
 
@@ -464,11 +501,12 @@ struct WebSubmissionTaskDetailPane: View {
                     Text("Seguimiento del alumnado")
                         .font(.headline)
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     Spacer(minLength: 8)
 
                     studentFilterPicker
-                        .frame(maxWidth: 340)
+                        .fixedSize(horizontal: true, vertical: false)
                 }
 
                 VStack(alignment: .leading, spacing: 8) {

@@ -800,6 +800,7 @@ struct MacRootView: View {
                     .foregroundStyle(Color.accentColor)
                 Text(activeNotebookClassLabel)
                     .fontWeight(.medium)
+                    .lineLimit(1)
             }
         }
         .menuStyle(.button)
@@ -1046,7 +1047,7 @@ struct MacRootView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .frame(maxWidth: 320)
+                .fixedSize()
 
                 Menu {
                     Button("Todos los cursos") {
@@ -1066,6 +1067,7 @@ struct MacRootView: View {
                     }
                 } label: {
                     Label(attendanceSelectedClassLabel, systemImage: "rectangle.3.group")
+                        .lineLimit(1)
                 }
                 .menuStyle(.button)
 
@@ -1092,6 +1094,7 @@ struct MacRootView: View {
                         }
                     } label: {
                         Label(attendanceSelectedSessionLabel, systemImage: attendanceToolbarActions.sessions.count > 1 ? "calendar.badge.clock" : "calendar")
+                            .lineLimit(1)
                     }
                     .menuStyle(.button)
                     .disabled(attendanceToolbarActions.sessions.count <= 1)

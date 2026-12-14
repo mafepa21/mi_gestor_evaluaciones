@@ -422,6 +422,50 @@ enum WebSubmissionPrivateLinksStore {
             $0.studentName.localizedCaseInsensitiveCompare($1.studentName) == .orderedAscending
         }
     }
+
+    /// Extrae la clave de depósito (`b=`) de la hoja privada de enlaces para poder
+    /// volver a registrar el mismo formulario en el buzón al ampliar su plazo sin
+    /// invalidar los enlaces ya repartidos al alumnado.
+    static func readDepositToken(
+        formInstanceId: String,
+        baseFolder: URL? = nil
+    ) -> String? {
+        let folder: URL?
+        if let baseFolder {
+            folder = baseFolder.appendingPathComponent(formInstanceId, isDirectory: true)
+        } else {
+            folder = folderURL(for: formInstanceId)
+        }
+        guard let folder,
+              let text = try? String(
+                  contentsOf: folder.appendingPathComponent("enlaces-alumnado.txt"),
+                  encoding: .utf8
+              ) else { return nil }
+        return extractDepositToken(from: text, formInstanceId: formInstanceId)
+    }
+
+    static func extractDepositToken(from linksText: String, formInstanceId: String) -> String? {
+        for line in linksText.split(whereSeparator: \.isNewline) {
+            guard let urlStart = line.range(of: "http://") ?? line.range(of: "https://") else {
+                continue
+            }
+            let urlText = String(line[urlStart.lowerBound...]).trimmingCharacters(in: .whitespaces)
+            guard let url = URL(string: urlText),
+                  let fragment = url.fragment else { continue }
+            var foundForm: String?
+            var foundToken: String?
+            for field in fragment.split(separator: "&") {
+                let parts = field.split(separator: "=", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { continue }
+                if parts[0] == "f" { foundForm = parts[1] }
+                if parts[0] == "b" { foundToken = parts[1] }
+            }
+            if foundForm == formInstanceId, let token = foundToken, !token.isEmpty {
+                return token
+            }
+        }
+        return nil
+    }
 }
 
 #if DEBUG

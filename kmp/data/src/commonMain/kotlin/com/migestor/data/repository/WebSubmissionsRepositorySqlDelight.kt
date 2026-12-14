@@ -123,6 +123,18 @@ class WebSubmissionsRepositorySqlDelight(
             db.appDatabaseQueries.restoreArchivedWebFormInstance(updatedAtEpochMs, formInstanceId)
         }
 
+    override suspend fun extendFormInstanceDeadline(
+        formInstanceId: String,
+        newExpiresAtEpochMs: Long,
+        updatedAtEpochMs: Long,
+    ) = withContext(Dispatchers.Default) {
+        db.appDatabaseQueries.extendWebFormInstanceDeadline(
+            expires_at_epoch_ms = newExpiresAtEpochMs,
+            updated_at_epoch_ms = updatedAtEpochMs,
+            form_instance_id = formInstanceId,
+        )
+    }
+
     override suspend fun listAliases(formInstanceId: String): List<WebAliasEntry> =
         withContext(Dispatchers.Default) {
             db.appDatabaseQueries.selectWebAliasesForForm(formInstanceId).executeAsList().map { fila ->

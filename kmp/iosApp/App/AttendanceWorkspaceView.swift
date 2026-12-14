@@ -394,52 +394,64 @@ struct AttendanceWorkspaceView: View {
         let exceptionCount = exceptionRows.count
         let summary = boardSummary
 
-        return HStack(spacing: 8) {
-            Picker("Filtro", selection: $showOnlyExceptions.animation(uiFeatureFlags.animation(.easeInOut(duration: 0.15)))) {
-                Text("Todos (\(rows.count))").tag(false)
-                Text("Con incidencias (\(exceptionCount))").tag(true)
+        let filterPicker = Picker("Filtro", selection: $showOnlyExceptions.animation(uiFeatureFlags.animation(.easeInOut(duration: 0.15)))) {
+            Text("Todos (\(rows.count))").tag(false)
+            Text("Con incidencias (\(exceptionCount))").tag(true)
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .controlSize(.large)
+
+        let summaryStats = HStack(spacing: 10) {
+            Label("\(summary.present)", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(AppleDesignSystem.success)
+            Label("\(summary.absent)", systemImage: "xmark.circle.fill")
+                .foregroundStyle(AppleDesignSystem.danger)
+            Label("\(summary.late)", systemImage: "clock.fill")
+                .foregroundStyle(AppleDesignSystem.warning)
+            if summary.untracked > 0 {
+                Label("\(summary.untracked)", systemImage: "clock")
+                    .foregroundStyle(Color.secondary)
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            .controlSize(.large)
+        }
+        .font(.system(.caption, design: .rounded).weight(.bold))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(boardSummaryAccessibilityLabel)
 
-            Spacer()
+        let markAllButton = Button {
+            Task { await markAllPresent() }
+        } label: {
+            Label("Todos presentes", systemImage: "checkmark.circle")
+                .font(.system(.caption, design: .rounded).weight(.bold))
+                .lineLimit(1)
+                .foregroundStyle(AppleDesignSystem.success)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(AppleDesignSystem.success.opacity(0.12), in: Capsule())
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut("p", modifiers: [.command, .shift])
+        .accessibilityLabel("Marcar todos los alumnos filtrados como presentes")
 
-            // Mini-stats en texto compacto
-            HStack(spacing: 10) {
-                Label("\(summary.present)", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(AppleDesignSystem.success)
-                Label("\(summary.absent)", systemImage: "xmark.circle.fill")
-                    .foregroundStyle(AppleDesignSystem.danger)
-                Label("\(summary.late)", systemImage: "clock.fill")
-                    .foregroundStyle(AppleDesignSystem.warning)
-                if summary.untracked > 0 {
-                    Label("\(summary.untracked)", systemImage: "clock")
-                        .foregroundStyle(Color.secondary)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                filterPicker.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
+                summaryStats.fixedSize(horizontal: true, vertical: false)
+                    .padding(.trailing, 4)
+                markAllButton.fixedSize(horizontal: true, vertical: false)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                filterPicker
+                HStack(spacing: 8) {
+                    summaryStats
+                    Spacer(minLength: 8)
+                    markAllButton
                 }
             }
-            .font(.system(.caption, design: .rounded).weight(.bold))
-            .padding(.trailing, 4)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(boardSummaryAccessibilityLabel)
-
-            // Botón primario: Marcar todos presentes (alta velocidad)
-            Button {
-                Task { await markAllPresent() }
-            } label: {
-                Label("Todos presentes", systemImage: "checkmark.circle")
-                    .font(.system(.caption, design: .rounded).weight(.bold))
-                    .foregroundStyle(AppleDesignSystem.success)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(AppleDesignSystem.success.opacity(0.12), in: Capsule())
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut("p", modifiers: [.command, .shift])
-            .accessibilityLabel("Marcar todos los alumnos filtrados como presentes")
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)

@@ -368,11 +368,30 @@ struct MacAttendanceView: View {
     @ViewBuilder
     private var metricsStrip: some View {
         if mode == .courses {
-            HStack(spacing: MacAppStyle.cardSpacing) {
-                MacMetricCard(label: "Cursos", value: "\(classOverviews.count)", tint: .blue, systemImage: "rectangle.3.group")
-                MacMetricCard(label: "Alumnado", value: "\(classOverviews.map(\.studentCount).reduce(0, +))", tint: .green, systemImage: "person.3")
-                MacMetricCard(label: "Pendientes hoy", value: "\(classOverviews.map(\.pendingTodayCount).reduce(0, +))", tint: .orange, systemImage: "clock")
-                MacMetricCard(label: "Media periodo", value: "\(averageOverviewRate)%", tint: .indigo, systemImage: "chart.line.uptrend.xyaxis")
+            let cards = (
+                courses: MacMetricCard(label: "Cursos", value: "\(classOverviews.count)", tint: .blue, systemImage: "rectangle.3.group"),
+                students: MacMetricCard(label: "Alumnado", value: "\(classOverviews.map(\.studentCount).reduce(0, +))", tint: .green, systemImage: "person.3"),
+                pending: MacMetricCard(label: "Pendientes hoy", value: "\(classOverviews.map(\.pendingTodayCount).reduce(0, +))", tint: .orange, systemImage: "clock"),
+                rate: MacMetricCard(label: "Media periodo", value: "\(averageOverviewRate)%", tint: .indigo, systemImage: "chart.line.uptrend.xyaxis")
+            )
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: MacAppStyle.cardSpacing) {
+                    cards.courses
+                    cards.students
+                    cards.pending
+                    cards.rate
+                }
+
+                VStack(spacing: MacAppStyle.cardSpacing) {
+                    HStack(spacing: MacAppStyle.cardSpacing) {
+                        cards.courses
+                        cards.students
+                    }
+                    HStack(spacing: MacAppStyle.cardSpacing) {
+                        cards.pending
+                        cards.rate
+                    }
+                }
             }
         }
     }
@@ -382,8 +401,7 @@ struct MacAttendanceView: View {
         let exceptionCount = rows.filter(AttendanceLogic.isRowUnresolved).count
         let summary = boardSummary
 
-        return HStack(spacing: 8) {
-            // Píldoras de filtro rápido
+        let filterPills = HStack(spacing: 8) {
             Button {
                 withAnimation(uiFeatureFlags.animation(.easeInOut(duration: 0.15))) {
                     showOnlyExceptions = false
@@ -391,6 +409,7 @@ struct MacAttendanceView: View {
             } label: {
                 Text("Todos (\(rows.count))")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
+                    .lineLimit(1)
                     .foregroundStyle(!showOnlyExceptions ? Color.primary : Color.secondary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
@@ -412,6 +431,7 @@ struct MacAttendanceView: View {
             } label: {
                 HStack(spacing: 4) {
                     Text("Excepciones (\(exceptionCount))")
+                        .lineLimit(1)
                     if exceptionCount > 0 {
                         Circle()
                             .fill(MacAppStyle.dangerTint)
@@ -432,38 +452,53 @@ struct MacAttendanceView: View {
                 )
             }
             .buttonStyle(.plain)
+        }
 
-            Spacer()
+        let summaryStats = HStack(spacing: 12) {
+            Label("\(summary.present)", systemImage: "checkmark.circle.fill")
+                .foregroundStyle(MacAppStyle.successTint)
+            Label("\(summary.absent)", systemImage: "xmark.circle.fill")
+                .foregroundStyle(MacAppStyle.dangerTint)
+            Label("\(summary.late)", systemImage: "clock.fill")
+                .foregroundStyle(MacAppStyle.warningTint)
+            if summary.pending > 0 {
+                Label("\(summary.pending)", systemImage: "clock")
+                    .foregroundStyle(Color.secondary)
+            }
+        }
+        .font(.system(size: 12, weight: .bold, design: .rounded))
 
-            // Mini-stats en texto compacto
-            HStack(spacing: 12) {
-                Label("\(summary.present)", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(MacAppStyle.successTint)
-                Label("\(summary.absent)", systemImage: "xmark.circle.fill")
-                    .foregroundStyle(MacAppStyle.dangerTint)
-                Label("\(summary.late)", systemImage: "clock.fill")
-                    .foregroundStyle(MacAppStyle.warningTint)
-                if summary.pending > 0 {
-                    Label("\(summary.pending)", systemImage: "clock")
-                        .foregroundStyle(Color.secondary)
+        let markAllButton = Button {
+            Task { await markAllPresent() }
+        } label: {
+            Label("Marcar todos (P)", systemImage: "checkmark.circle")
+                .font(.system(size: 12, weight: .bold, design: .rounded))
+                .lineLimit(1)
+                .foregroundStyle(MacAppStyle.successTint)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(MacAppStyle.successTint.opacity(0.12), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Marcar todos los alumnos como presentes")
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                filterPills.fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: 8)
+                summaryStats.fixedSize(horizontal: true, vertical: false)
+                    .padding(.trailing, 8)
+                markAllButton.fixedSize(horizontal: true, vertical: false)
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    filterPills
+                    Spacer(minLength: 8)
+                    markAllButton
                 }
+                summaryStats
             }
-            .font(.system(size: 12, weight: .bold, design: .rounded))
-            .padding(.trailing, 8)
-
-            // Botón primario: Marcar todos presentes (alta velocidad)
-            Button {
-                Task { await markAllPresent() }
-            } label: {
-                Label("Marcar todos (P)", systemImage: "checkmark.circle")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(MacAppStyle.successTint)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(MacAppStyle.successTint.opacity(0.12), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .help("Marcar todos los alumnos como presentes")
         }
         .padding(.horizontal, 4)
         .padding(.vertical, 4)

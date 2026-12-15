@@ -15,6 +15,8 @@ struct WebPeerResultsSheet: View {
     let load: () async -> WebPeerResults?
     /// Recoge del buzón. Devuelve un mensaje de error si no se pudo.
     let collect: () async -> String?
+    /// Separa retroactivamente un formulario Auto + Co ya publicado en dos columnas del Cuaderno.
+    var onSplitColumns: (() async throws -> String)? = nil
 
     private enum FilterMode: String, CaseIterable, Identifiable {
         case all
@@ -34,6 +36,10 @@ struct WebPeerResultsSheet: View {
     @State private var collecting = false
     @State private var collectError: String?
     @State private var filterMode: FilterMode = .all
+    @State private var confirmingSplit = false
+    @State private var splitting = false
+    @State private var splitFeedback: String?
+    @State private var splitError: String?
     #if os(macOS)
     @State private var showingMail = false
     #endif
@@ -56,6 +62,18 @@ struct WebPeerResultsSheet: View {
         .presentationDragIndicator(.visible)
         #endif
         .task { await refresh(collectFirst: true) }
+        .confirmationDialog(
+            "¿Separar autoevaluación y coevaluación en dos columnas?",
+            isPresented: $confirmingSplit,
+            titleVisibility: .visible
+        ) {
+            Button("Separar en 2 columnas") {
+                Task { await performSplitColumns() }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Se creará una columna «\(task.title) · Auto» con las autoevaluaciones y la columna actual quedará solo con las evaluaciones de compañeros. Podrás darles pesos distintos en la media del Cuaderno.")
+        }
     }
 
     private var header: some View {
@@ -97,6 +115,22 @@ struct WebPeerResultsSheet: View {
             }
             .buttonStyle(.bordered)
             .disabled(collecting)
+            if let results, results.includesSelf && !results.isSplitInNotebook && results.hasAnySubmission, onSplitColumns != nil {
+                Button {
+                    confirmingSplit = true
+                } label: {
+                    Label("Separar en 2 col.", systemImage: "rectangle.split.2x1")
+                }
+                .buttonStyle(.bordered)
+                .disabled(splitting || collecting)
+            } else if results?.isSplitInNotebook == true {
+                Label("2 columnas", systemImage: "checkmark.circle.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.green)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(.green.opacity(0.12), in: Capsule())
+            }
             #if os(macOS)
             Button("Enviar resultados…") { showingMail = true }
                 .buttonStyle(.borderedProminent)
@@ -120,6 +154,22 @@ struct WebPeerResultsSheet: View {
         } else if let results {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    if let splitFeedback {
+                        Label(splitFeedback, systemImage: "checkmark.circle.fill")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.green)
+                            .padding(16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    if let splitError {
+                        Label(splitError, systemImage: "exclamationmark.triangle")
+                            .font(.callout.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .padding(16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
                     if let collectError {
                         Label("No se pudo abrir el buzón. Lo que ya tenías sigue aquí. (\(collectError))", systemImage: "exclamationmark.triangle")
                             .font(.callout.weight(.semibold))
@@ -395,6 +445,19 @@ struct WebPeerResultsSheet: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func performSplitColumns() async {
+        guard let onSplitColumns else { return }
+        splitting = true
+        splitError = nil
+        do {
+            splitFeedback = try await onSplitColumns()
+            results = await load()
+        } catch {
+            splitError = error.localizedDescription
+        }
+        splitting = false
     }
 
     private func refresh(collectFirst: Bool) async {

@@ -335,4 +335,42 @@ final class WebPeerEvaluationStoreTests: XCTestCase {
         XCTAssertNil(beaBreakdown.incompleteCellBadge)
         XCTAssertEqual(beaBreakdown.selfAverage ?? -1, 3.0, accuracy: 0.001)
     }
+
+    func testLanSyncFusionaCoevaluacionesDeDosDispositivosYActualizaFicheroExistente() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sync-peer-merge-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let formId = "FORM-SYNC-1"
+        let folder = dir.appendingPathComponent(formId, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+
+        // Mac tiene 1 evaluación vieja (aA -> 1, 2026-12-13)
+        var localStore = WebPeerEvaluationStore(fileURL: folder.appendingPathComponent("coevaluaciones.json"))
+        localStore.record(evaluatorAlias: "aA", targetStudentId: 1, clientSubmittedAt: "2026-12-13T20:00:00Z", answers: [respuesta("w1", 2)])
+        try localStore.save()
+        let localJSON = try String(contentsOf: localStore.fileURL, encoding: .utf8)
+
+        // iPad tiene una versión más reciente de aA -> 1 (2026-12-15) + 2 evaluaciones nuevas (aB -> 1 y aB -> 2)
+        let remoteURL = dir.appendingPathComponent("remote-coe.json")
+        var remoteStore = WebPeerEvaluationStore(fileURL: remoteURL)
+        remoteStore.record(evaluatorAlias: "aA", targetStudentId: 1, clientSubmittedAt: "2026-12-15T15:00:00Z", answers: [respuesta("w1", 4)])
+        remoteStore.record(evaluatorAlias: "aB", targetStudentId: 1, clientSubmittedAt: "2026-12-15T15:30:00Z", answers: [respuesta("w1", 3)])
+        remoteStore.record(evaluatorAlias: "aB", targetStudentId: 2, clientSubmittedAt: "2026-12-15T15:30:00Z", answers: [respuesta("w1", 3)])
+        try remoteStore.save()
+        let remoteJSON = try String(contentsOf: remoteURL, encoding: .utf8)
+
+        // 1. merge() une ambos diccionarios conservando la versión más reciente
+        let localBundle = WebSubmissionAssetsBundle(forms: [formId: WebSubmissionFormAsset(peerJSON: localJSON)])
+        let remoteBundle = WebSubmissionAssetsBundle(forms: [formId: WebSubmissionFormAsset(peerJSON: remoteJSON)])
+        let outcome = WebSubmissionLanSync.merge(local: localBundle, remote: remoteBundle)
+        XCTAssertTrue(outcome.changedLocal)
+
+        // 2. applyToLocal() actualiza el coevaluaciones.json existente en disco (antes lo saltaba si existía)
+        WebSubmissionLanSync.applyToLocal(outcome.merged, baseFolder: dir)
+        let reloaded = WebPeerEvaluationStore(fileURL: localStore.fileURL)
+        XCTAssertEqual(reloaded.allEvaluations.count, 3)
+        let aA = try XCTUnwrap(reloaded.allEvaluations.first { $0.evaluatorAlias == "aA" && $0.targetStudentId == 1 })
+        XCTAssertEqual(aA.answers.first?.numberValue, 4)
+    }
 }

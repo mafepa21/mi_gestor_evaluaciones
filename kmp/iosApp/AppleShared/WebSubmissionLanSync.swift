@@ -54,7 +54,7 @@ enum WebSubmissionLanSync {
                     tracking: mergedTracking.merged,
                     privateKeyBase64: nonEmpty(l.privateKeyBase64) ?? nonEmpty(r.privateKeyBase64),
                     readToken: nonEmpty(l.readToken) ?? nonEmpty(r.readToken),
-                    peerJSON: nonEmpty(l.peerJSON) ?? nonEmpty(r.peerJSON),
+                    peerJSON: mergePeerJSON(local: l.peerJSON, remote: r.peerJSON),
                     peerSplitJSON: nonEmpty(l.peerSplitJSON) ?? nonEmpty(r.peerSplitJSON),
                     passportJSON: nonEmpty(l.passportJSON) ?? nonEmpty(r.passportJSON)
                 )
@@ -78,6 +78,46 @@ enum WebSubmissionLanSync {
     private static func nonEmpty(_ value: String?) -> String? {
         guard let value, !value.isEmpty else { return nil }
         return value
+    }
+
+    /// Fusiona dos `coevaluaciones.json` por clave `(evaluador|objetivo[|ronda])`,
+    /// conservando todas las evaluaciones de ambos dispositivos y, si coinciden,
+    /// la versión con `clientSubmittedAt` más reciente.
+    static func mergePeerJSON(local: String?, remote: String?) -> String? {
+        let localClean = nonEmpty(local)
+        let remoteClean = nonEmpty(remote)
+        guard let localClean else { return remoteClean }
+        guard let remoteClean else { return localClean }
+        if localClean == remoteClean { return localClean }
+
+        let decoder = JSONDecoder()
+        let localDict = try? decoder.decode([String: WebPeerEvaluationStore.Evaluation].self, from: Data(localClean.utf8))
+        let remoteDict = try? decoder.decode([String: WebPeerEvaluationStore.Evaluation].self, from: Data(remoteClean.utf8))
+
+        guard let localDict else { return remoteDict != nil ? remoteClean : localClean }
+        guard let remoteDict else { return localClean }
+
+        var merged = localDict
+        for (key, remoteEval) in remoteDict {
+            if let existing = merged[key] {
+                if remoteEval.clientSubmittedAt > existing.clientSubmittedAt {
+                    merged[key] = remoteEval
+                }
+            } else {
+                merged[key] = remoteEval
+            }
+        }
+
+        if merged == localDict { return localClean }
+        if merged == remoteDict { return remoteClean }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(merged),
+              let text = String(data: data, encoding: .utf8) else {
+            return localClean
+        }
+        return text
     }
 
     private static func mergeTracking(
@@ -222,8 +262,10 @@ enum WebSubmissionLanSync {
                 }
                 if let peerJSON = nonEmpty(asset.peerJSON) {
                     let target = folder.appendingPathComponent("coevaluaciones.json")
-                    if !FileManager.default.fileExists(atPath: target.path) {
-                        try? peerJSON.write(to: target, atomically: true, encoding: .utf8)
+                    let existing = try? String(contentsOf: target, encoding: .utf8)
+                    if let merged = mergePeerJSON(local: existing, remote: peerJSON),
+                       merged != existing {
+                        try? merged.write(to: target, atomically: true, encoding: .utf8)
                     }
                 }
                 if let peerSplitJSON = nonEmpty(asset.peerSplitJSON) {

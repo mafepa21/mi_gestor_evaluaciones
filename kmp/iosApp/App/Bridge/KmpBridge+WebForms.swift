@@ -1147,8 +1147,161 @@ extension KmpBridge {
             roster: roster,
             evaluations: WebPeerEvaluationStore.forForm(formInstanceId)?.allEvaluations ?? [],
             studentIdByAlias: studentIdByAlias,
-            includesSelf: includesSelf
+            includesSelf: includesSelf,
+            isSplitInNotebook: WebPeerColumnSplit.load(forForm: formInstanceId) != nil
         )
+    }
+
+    /// Separa retroactivamente un formulario Auto + Coevaluación ya publicado en
+    /// dos columnas del Cuaderno (`… · Auto` para la autoevaluación y la columna
+    /// original solo para las coevaluaciones) y recalcula ambas con las
+    /// evaluaciones guardadas en `coevaluaciones.json`.
+    func splitExistingPeerFormIntoTwoColumns(formInstanceId: String) async throws -> String {
+        guard let instancia = try await container.webSubmissionsRepository
+            .getFormInstance(formInstanceId: formInstanceId) else {
+            throw NSError(
+                domain: "WebSubmissions",
+                code: 404,
+                userInfo: [NSLocalizedDescriptionKey: "No se encontró el formulario publicado."]
+            )
+        }
+        guard let detalle = try await container.notebookInstrumentsRepository
+            .getTemplateForColumn(columnId: instancia.columnId) else {
+            throw NSError(
+                domain: "WebSubmissions",
+                code: 404,
+                userInfo: [NSLocalizedDescriptionKey: "La columna original ya no tiene instrumento estructurado."]
+            )
+        }
+
+        let ahora = Int64(Date().timeIntervalSince1970 * 1000)
+        let instant = Instant.companion.fromEpochMilliseconds(epochMilliseconds: ahora)
+        let itemMapEntries = (try? await container.webSubmissionsRepository.listItemMap(formInstanceId: formInstanceId)) ?? []
+        let aliases = (try? await container.webSubmissionsRepository.listAliases(formInstanceId: formInstanceId)) ?? []
+        let studentIdByAlias = Dictionary(aliases.map { ($0.alias, $0.studentId) }, uniquingKeysWith: { a, _ in a })
+
+        let split: WebPeerColumnSplit
+        if let existing = WebPeerColumnSplit.load(forForm: formInstanceId) {
+            split = existing
+        } else {
+            try await createSelfEvaluationSplitColumnIfNeeded(
+                classId: instancia.classId,
+                sourceColumnId: instancia.columnId,
+                sourceTemplate: detalle.template_,
+                sourceItems: detalle.items,
+                formInstanceId: formInstanceId,
+                itemPairs: itemMapEntries.map { ($0.webItemId, $0.itemId) },
+                nowEpochMs: ahora
+            )
+            guard let created = WebPeerColumnSplit.load(forForm: formInstanceId) else {
+                throw NSError(
+                    domain: "WebSubmissions",
+                    code: 500,
+                    userInfo: [NSLocalizedDescriptionKey: "No se pudo crear la columna de autoevaluación."]
+                )
+            }
+            split = created
+        }
+
+        let evaluations = WebPeerEvaluationStore.forForm(formInstanceId)?.allEvaluations ?? []
+        let targetStudentIds = Set(evaluations.map(\.targetStudentId))
+        var selfCount = 0
+        var peerCount = 0
+
+        for studentId in targetStudentIds {
+            let partition = WebPeerSplitRouter.partition(
+                evaluations: evaluations,
+                targetStudentId: studentId,
+                studentIdByAlias: studentIdByAlias,
+                split: split
+            )
+
+            if !partition.selfAnswerSets.isEmpty {
+                let responses = Self.buildNotebookInstrumentResponses(
+                    classId: instancia.classId,
+                    studentId: studentId,
+                    columnId: split.selfColumnId,
+                    answerSets: partition.selfAnswerSets,
+                    instant: instant
+                )
+                if !responses.isEmpty {
+                    _ = try await container.notebookInstrumentsRepository.saveResponses(
+                        classId: instancia.classId,
+                        studentId: studentId,
+                        columnId: split.selfColumnId,
+                        responses: responses,
+                        updatedAtEpochMs: ahora,
+                        deviceId: localDeviceId,
+                        syncVersion: 1
+                    )
+                    selfCount += 1
+                }
+            }
+
+            if !partition.peerAnswerSets.isEmpty {
+                let responses = Self.buildNotebookInstrumentResponses(
+                    classId: instancia.classId,
+                    studentId: studentId,
+                    columnId: instancia.columnId,
+                    answerSets: partition.peerAnswerSets,
+                    instant: instant
+                )
+                if !responses.isEmpty {
+                    _ = try await container.notebookInstrumentsRepository.saveResponses(
+                        classId: instancia.classId,
+                        studentId: studentId,
+                        columnId: instancia.columnId,
+                        responses: responses,
+                        updatedAtEpochMs: ahora,
+                        deviceId: localDeviceId,
+                        syncVersion: 1
+                    )
+                    peerCount += 1
+                }
+            } else {
+                // Este alumno solo tenía autoevaluación en la columna original: limpiarla
+                // para que la columna de coevaluación no conserve su autoevaluación.
+                let cleared = detalle.items.map { item in
+                    NotebookInstrumentResponse(
+                        classId: instancia.classId,
+                        studentId: studentId,
+                        columnId: instancia.columnId,
+                        itemId: item.id,
+                        textValue: nil,
+                        boolValue: nil,
+                        numberValue: nil,
+                        trace: AuditTrace(
+                            authorUserId: nil,
+                            createdAt: instant,
+                            updatedAt: instant,
+                            associatedGroupId: nil,
+                            deviceId: localDeviceId,
+                            syncVersion: 1
+                        )
+                    )
+                }
+                _ = try await container.notebookInstrumentsRepository.saveResponses(
+                    classId: instancia.classId,
+                    studentId: studentId,
+                    columnId: instancia.columnId,
+                    responses: cleared,
+                    updatedAtEpochMs: ahora,
+                    deviceId: localDeviceId,
+                    syncVersion: 1
+                )
+                _ = try? await container.notebookRepository.saveGrade(
+                    classId: instancia.classId,
+                    studentId: studentId,
+                    columnId: instancia.columnId,
+                    evaluationId: nil,
+                    value: nil
+                )
+            }
+        }
+
+        refreshCurrentNotebook()
+        notifyWebSubmissionsSyncNeeded()
+        return "Separado en «\(split.selfColumnTitle)» (\(selfCount) auto) y la columna de coevaluación (\(peerCount) co)."
     }
 
     /// Desglose Auto vs. Coevaluación para todas las columnas con formulario `peer`

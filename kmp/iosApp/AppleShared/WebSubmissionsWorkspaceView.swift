@@ -271,7 +271,10 @@ struct WebSubmissionsWorkspaceView: View {
             WebPeerResultsSheet(
                 task: task,
                 load: { await bridge.loadWebPeerResults(formInstanceId: task.formInstanceId) },
-                collect: { await collectFromInbox(reportErrors: false) }
+                collect: { await collectFromInbox(reportErrors: false) },
+                onSplitColumns: {
+                    try await bridge.splitExistingPeerFormIntoTwoColumns(formInstanceId: task.formInstanceId)
+                }
             )
         }
         .sheet(item: $passportTask) { task in

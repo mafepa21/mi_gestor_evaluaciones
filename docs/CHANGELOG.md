@@ -13,6 +13,10 @@ El formato sigue una variante practica de Keep a Changelog:
 
 ## Unreleased
 
+### Fixed
+
+- **Fusión real de `coevaluaciones.json` en Sync LAN y separación retroactiva en dos columnas para tareas ya publicadas** (`WebSubmissionLanSync`, `WebPeerResults`, `WebPeerResultsSheet`, `WebSubmissionsWorkspaceView`, `KmpBridge+WebForms`): `WebSubmissionLanSync.merge` y `applyToLocal` fusionan ahora por unión de clave `(evaluador|objetivo|ronda)` conservando el `clientSubmittedAt` más reciente en lugar de descartar el archivo remoto cuando ya existía un `coevaluaciones.json` local (evitando que faltaran las entregas recogidas en el otro dispositivo). Además, `WebPeerResultsSheet` añade el botón «Separar en 2 col.» para dividir retroactivamente cualquier tarea Auto + Co ya publicada en su columna de coevaluación y la columna gemela `… · Auto`, recalculando ambas celdas y limpiando las autoevaluaciones de la columna de compañeros. Verificado con `WebPeerEvaluationStoreTests` (13/13) y builds macOS + iOS Simulator.
+
 ### Added
 
 - **Separación de autoevaluación y coevaluación en Cuaderno, resultados (Mac y iPad) y doble columna desde un único formulario web** (`WebPeerResults`, `WebPeerResultsSheet`, `WebPeerEvaluationStore`, `WebSubmissionLanSync`, `WebSubmissionPublishSheet`, `WebSubmissionTaskDetailPane`, `WebSubmissionsWorkspaceView`, `KmpBridge+WebForms`, `NotebookModuleView`, `NotebookModuleGridCells`, `NotebookEditableTableCell`, `NotebookInspectorPanel`, `NotebookStudentInspector`):

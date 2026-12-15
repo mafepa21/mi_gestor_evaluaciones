@@ -164,4 +164,175 @@ final class WebPeerEvaluationStoreTests: XCTestCase {
         // Nunca nombra a quien evaluó.
         XCTAssertFalse(cuerpo.contains("Bea"))
     }
+
+    func testDesgloseAutoVsCoevaluacionYEstados() throws {
+        let ev = { (de: String, a: Int64, ronda: Int, v1: Double, v2: Double) in
+            WebPeerEvaluationStore.Evaluation(
+                evaluatorAlias: de,
+                targetStudentId: a,
+                round: ronda,
+                clientSubmittedAt: "2026-12-15T10:00:00Z",
+                answers: [self.respuesta("w1", v1), self.respuesta("w2", v2)]
+            )
+        }
+
+        let evals = [
+            // Alex (1): autoeval 4,4 + 2 coevals (2,2 y 4,2) -> auto 4.0, co 2.5, combinada 3.0
+            ev("aA", 1, 1, 4, 4),
+            ev("aB", 1, 1, 2, 2),
+            ev("aC", 1, 1, 4, 2),
+            // Bea (2): solo autoeval 3,3
+            ev("aB", 2, 1, 3, 3),
+            // Carlos (3): solo coeval de Alex 2,4
+            ev("aA", 3, 1, 2, 4),
+        ]
+        let aliases: [String: Int64] = ["aA": 1, "aB": 2, "aC": 3, "aD": 4]
+
+        let resultados = WebPeerResults.build(
+            title: "Tactics",
+            groupName: "1º BAC",
+            manifest: try manifiesto(),
+            roster: [
+                .init(id: 1, name: "Alex M.", email: "alex@centro.test"),
+                .init(id: 2, name: "Bea R.", email: "bea@centro.test"),
+                .init(id: 3, name: "Carlos P.", email: "carlos@centro.test"),
+                .init(id: 4, name: "Diana S.", email: "diana@centro.test"),
+            ],
+            evaluations: evals,
+            studentIdByAlias: aliases,
+            includesSelf: true
+        )
+
+        XCTAssertTrue(resultados.includesSelf)
+        XCTAssertEqual(resultados.completeCount, 1)
+        XCTAssertEqual(resultados.incompleteCount, 2)
+        XCTAssertEqual(resultados.selfEvaluationCount, 2)
+
+        let alex = try XCTUnwrap(resultados.rows.first { $0.studentId == 1 })
+        XCTAssertEqual(alex.sourceStatus, .complete)
+        XCTAssertTrue(alex.hasSelfEvaluation)
+        XCTAssertEqual(alex.selfOverall ?? -1, 4.0, accuracy: 0.001)
+        XCTAssertEqual(alex.overall ?? -1, 2.5, accuracy: 0.001)
+        XCTAssertEqual(alex.selfPeerDelta ?? -1, 1.5, accuracy: 0.001)
+        XCTAssertEqual(alex.combinedOverall ?? -1, 3.0, accuracy: 0.001)
+
+        let bea = try XCTUnwrap(resultados.rows.first { $0.studentId == 2 })
+        XCTAssertEqual(bea.sourceStatus, .selfOnly)
+        XCTAssertTrue(bea.hasSelfEvaluation)
+        XCTAssertEqual(bea.evaluationCount, 0)
+        XCTAssertEqual(bea.selfOverall ?? -1, 3.0, accuracy: 0.001)
+        XCTAssertNil(bea.overall)
+        XCTAssertEqual(bea.combinedOverall ?? -1, 3.0, accuracy: 0.001)
+
+        let carlos = try XCTUnwrap(resultados.rows.first { $0.studentId == 3 })
+        XCTAssertEqual(carlos.sourceStatus, .peerOnly)
+        XCTAssertFalse(carlos.hasSelfEvaluation)
+        XCTAssertEqual(carlos.evaluationCount, 1)
+        XCTAssertNil(carlos.selfOverall)
+        XCTAssertEqual(carlos.overall ?? -1, 3.0, accuracy: 0.001)
+        XCTAssertEqual(carlos.combinedOverall ?? -1, 3.0, accuracy: 0.001)
+
+        let diana = try XCTUnwrap(resultados.rows.first { $0.studentId == 4 })
+        XCTAssertEqual(diana.sourceStatus, .pending)
+
+        // Desglose por celda para el Cuaderno
+        let breakdowns = WebPeerResults.buildCellBreakdowns(
+            formTitle: "Tactics",
+            evaluations: evals,
+            studentIdByAlias: aliases,
+            includesSelf: true
+        )
+        XCTAssertNil(breakdowns[1]?.incompleteCellBadge)
+        XCTAssertEqual(breakdowns[2]?.incompleteCellBadge, "Solo Auto")
+        XCTAssertEqual(breakdowns[3]?.incompleteCellBadge, "Solo Co")
+        XCTAssertNil(breakdowns[4])
+    }
+
+    func testFormularioSoloCoevaluacionNoMarcaFaltaAutoevaluacion() throws {
+        let evals = [
+            WebPeerEvaluationStore.Evaluation(
+                evaluatorAlias: "aA",
+                targetStudentId: 2,
+                round: 1,
+                clientSubmittedAt: "2026-12-15T10:00:00Z",
+                answers: [respuesta("w1", 3), respuesta("w2", 4)]
+            )
+        ]
+        let aliases: [String: Int64] = ["aA": 1, "aB": 2]
+
+        let breakdowns = WebPeerResults.buildCellBreakdowns(
+            formTitle: "Solo Co",
+            evaluations: evals,
+            studentIdByAlias: aliases,
+            includesSelf: false
+        )
+        let bea = try XCTUnwrap(breakdowns[2])
+        XCTAssertEqual(bea.sourceStatus, .complete)
+        XCTAssertFalse(bea.isIncomplete)
+        XCTAssertNil(bea.incompleteCellBadge)
+        XCTAssertEqual(bea.peerAverage ?? -1, 3.5, accuracy: 0.001)
+    }
+
+    func testSplitRouterSeparaAutoYCoEnColumnasDistintasYRemapeaItems() throws {
+        let split = WebPeerColumnSplit(
+            selfColumnId: "auto_1234",
+            selfColumnTitle: "Tactics · Auto",
+            selfItemIdByWebItemId: ["w1": "item_auto_w1", "w2": "item_auto_w2"]
+        )
+        let ev = { (de: String, a: Int64, v1: Double, v2: Double) in
+            WebPeerEvaluationStore.Evaluation(
+                evaluatorAlias: de,
+                targetStudentId: a,
+                round: 1,
+                clientSubmittedAt: "2026-12-15T10:00:00Z",
+                answers: [self.respuesta("w1", v1), self.respuesta("w2", v2)]
+            )
+        }
+        let aliases: [String: Int64] = ["aA": 1, "aB": 2, "aC": 3]
+
+        // Alex (1): tiene Auto (4,4) + 2 Co (2,2 y 4,2)
+        let alexPart = WebPeerSplitRouter.partition(
+            evaluations: [ev("aA", 1, 4, 4), ev("aB", 1, 2, 2), ev("aC", 1, 4, 2)],
+            targetStudentId: 1,
+            studentIdByAlias: aliases,
+            split: split
+        )
+        XCTAssertEqual(alexPart.selfAnswerSets.count, 1)
+        XCTAssertEqual(alexPart.selfAnswerSets[0].map(\.itemId), ["item_auto_w1", "item_auto_w2"])
+        XCTAssertEqual(alexPart.peerAnswerSets.count, 2)
+        XCTAssertEqual(alexPart.peerAnswerSets[0].map(\.itemId), ["w1", "w2"])
+
+        // Bea (2): solo tiene Auto -> peerAnswerSets vacío (no ensucia la columna Co)
+        let beaPart = WebPeerSplitRouter.partition(
+            evaluations: [ev("aB", 2, 3, 3)],
+            targetStudentId: 2,
+            studentIdByAlias: aliases,
+            split: split
+        )
+        XCTAssertEqual(beaPart.selfAnswerSets.count, 1)
+        XCTAssertTrue(beaPart.peerAnswerSets.isEmpty)
+
+        // Carlos (3): solo tiene Co -> selfAnswerSets vacío (no ensucia la columna Auto)
+        let carlosPart = WebPeerSplitRouter.partition(
+            evaluations: [ev("aA", 3, 2, 4)],
+            targetStudentId: 3,
+            studentIdByAlias: aliases,
+            split: split
+        )
+        XCTAssertTrue(carlosPart.selfAnswerSets.isEmpty)
+        XCTAssertEqual(carlosPart.peerAnswerSets.count, 1)
+
+        // En columnas separadas no hace falta badge de celda incompleta, pero el desglose sigue completo.
+        let breakdowns = WebPeerResults.buildCellBreakdowns(
+            formTitle: "Tactics",
+            evaluations: [ev("aB", 2, 3, 3)],
+            studentIdByAlias: aliases,
+            includesSelf: true,
+            isSplitColumn: true
+        )
+        let beaBreakdown = try XCTUnwrap(breakdowns[2])
+        XCTAssertEqual(beaBreakdown.sourceStatus, .selfOnly)
+        XCTAssertNil(beaBreakdown.incompleteCellBadge)
+        XCTAssertEqual(beaBreakdown.selfAverage ?? -1, 3.0, accuracy: 0.001)
+    }
 }

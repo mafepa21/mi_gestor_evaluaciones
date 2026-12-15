@@ -267,7 +267,6 @@ struct WebSubmissionsWorkspaceView: View {
             .presentationDetents([.large])
             #endif
         }
-        #if os(macOS)
         .sheet(item: $peerTask) { task in
             WebPeerResultsSheet(
                 task: task,
@@ -275,7 +274,6 @@ struct WebSubmissionsWorkspaceView: View {
                 collect: { await collectFromInbox(reportErrors: false) }
             )
         }
-        #endif
         .sheet(item: $passportTask) { task in
             WebPassportProgressSheet(
                 task: task,
@@ -1151,7 +1149,8 @@ struct WebSubmissionsWorkspaceView: View {
                 locale: locale,
                 visuals: visuals,
                 peerPick: peer.peerPick,
-                includeSelf: peer.includeSelf
+                includeSelf: peer.includeSelf,
+                splitSelfAndPeerColumns: peer.includeSelf && peer.splitSelfAndPeerColumns
             )
             if let schedule = pendingReminderSchedule {
                 let updated = WebSubmissionTrackingStore.updateReminder(

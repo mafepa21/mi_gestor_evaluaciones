@@ -459,7 +459,10 @@ extension KmpBridge {
         /// la clase, en vez de evaluar a su grupo de la SA.
         peerPick: Bool = false,
         /// Coevaluación: cada alumno recibe también su autoevaluación.
-        includeSelf: Bool = true
+        includeSelf: Bool = true,
+        /// Coevaluación: crea una columna aparte para la autoevaluación y deja la
+        /// columna original solo para las evaluaciones de compañeros.
+        splitSelfAndPeerColumns: Bool = false
     ) async throws -> WebPublishResult {
         guard let detalle = try await container.notebookInstrumentsRepository
             .getTemplateForColumn(columnId: columnId) else {
@@ -651,6 +654,18 @@ extension KmpBridge {
         }
 
         let carpeta = try Self.writePublishedFiles(publicado, title: detalle.template_.title)
+        if mode == "peer" && includeSelf && splitSelfAndPeerColumns {
+            try await createSelfEvaluationSplitColumnIfNeeded(
+                classId: classId,
+                sourceColumnId: columnId,
+                sourceTemplate: detalle.template_,
+                sourceItems: detalle.items,
+                formInstanceId: publicado.formInstanceId,
+                itemPairs: publicado.itemMap.map { ($0.webItemId, $0.itemId) },
+                nowEpochMs: ahora
+            )
+            refreshCurrentNotebook()
+        }
         // Portal del alumnado: el formulario nuevo entra en el tablón de quien tenga cuenta.
         schedulePortalRepublish(formInstanceIds: [publicado.formInstanceId])
         notifyWebSubmissionsSyncNeeded()
@@ -842,6 +857,8 @@ extension KmpBridge {
 
         var decisionsByCell: [TargetCellKey: [WebSubmissionImportDecision]] = [:]
         var peerStores: [String: WebPeerEvaluationStore] = [:]
+        var peerSplits: [String: WebPeerColumnSplit?] = [:]
+        var aliasMaps: [String: [String: Int64]] = [:]
         var passportStores: [String: WebPassportStore] = [:]
         var passportSections: [String: [String: String]] = [:]
         for decision in decisions {
@@ -886,7 +903,9 @@ extension KmpBridge {
 
             // Coevaluación: se guarda cada evaluación y la celda se recalcula con
             // todas las recibidas hasta ahora, no solo con las de esta importación.
+            // Si el formulario separa Auto y Co en dos columnas, cada parte va a su columna.
             var answerSets: [[WebResolvedAnswer]] = cellDecisions.map(\.draft.answers)
+            var splitWrites: [(columnId: String, sets: [[WebResolvedAnswer]])]? = nil
             if primerBorrador.isPeerEvaluation,
                var almacen = peerStores[primerBorrador.formInstanceId] ?? WebPeerEvaluationStore.forForm(primerBorrador.formInstanceId) {
                 for dec in cellDecisions {
@@ -908,7 +927,45 @@ extension KmpBridge {
                     continue
                 }
                 peerStores[primerBorrador.formInstanceId] = almacen
-                answerSets = almacen.evaluations(for: cellKey.studentId).map(\.answers)
+                let studentEvaluations = almacen.evaluations(for: cellKey.studentId)
+
+                let splitConfig: WebPeerColumnSplit?
+                if let cached = peerSplits[primerBorrador.formInstanceId] {
+                    splitConfig = cached
+                } else {
+                    let loaded = WebPeerColumnSplit.load(forForm: primerBorrador.formInstanceId)
+                    peerSplits[primerBorrador.formInstanceId] = loaded
+                    splitConfig = loaded
+                }
+
+                if let splitConfig {
+                    let studentIdByAlias: [String: Int64]
+                    if let cached = aliasMaps[primerBorrador.formInstanceId] {
+                        studentIdByAlias = cached
+                    } else {
+                        let aliases = (try? await container.webSubmissionsRepository
+                            .listAliases(formInstanceId: primerBorrador.formInstanceId)) ?? []
+                        let built = Dictionary(aliases.map { ($0.alias, $0.studentId) }, uniquingKeysWith: { a, _ in a })
+                        aliasMaps[primerBorrador.formInstanceId] = built
+                        studentIdByAlias = built
+                    }
+                    let partition = WebPeerSplitRouter.partition(
+                        evaluations: studentEvaluations,
+                        targetStudentId: cellKey.studentId,
+                        studentIdByAlias: studentIdByAlias,
+                        split: splitConfig
+                    )
+                    var targets: [(columnId: String, sets: [[WebResolvedAnswer]])] = []
+                    if !partition.peerAnswerSets.isEmpty {
+                        targets.append((columnId: cellKey.columnId, sets: partition.peerAnswerSets))
+                    }
+                    if !partition.selfAnswerSets.isEmpty {
+                        targets.append((columnId: splitConfig.selfColumnId, sets: partition.selfAnswerSets))
+                    }
+                    splitWrites = targets
+                } else {
+                    answerSets = studentEvaluations.map(\.answers)
+                }
             }
 
             // Pasaporte: cada envío se junta con lo ya recibido y la celda se guarda
@@ -949,51 +1006,29 @@ extension KmpBridge {
                 }
             }
 
-            var answersByItemId: [String: [WebResolvedAnswer]] = [:]
-            for set in answerSets {
-                for ans in set {
-                    answersByItemId[ans.itemId, default: []].append(ans)
-                }
-            }
-
-            var responses: [NotebookInstrumentResponse] = []
-            for (itemId, answers) in answersByItemId {
-                guard let combinada = WebAnswerCombiner.combine(answers) else { continue }
-                let finalText = combinada.text
-                let finalBool = combinada.bool.map { KotlinBoolean(value: $0) }
-                let finalNumber = combinada.number.map { KotlinDouble(value: $0) }
-
-                responses.append(
-                    NotebookInstrumentResponse(
-                        classId: cellKey.classId,
-                        studentId: cellKey.studentId,
-                        columnId: cellKey.columnId,
-                        itemId: itemId,
-                        textValue: finalText,
-                        boolValue: finalBool,
-                        numberValue: finalNumber,
-                        trace: AuditTrace(
-                            authorUserId: nil,
-                            createdAt: instant,
-                            updatedAt: instant,
-                            associatedGroupId: nil,
-                            deviceId: nil,
-                            syncVersion: 1
-                        )
-                    )
-                )
-            }
+            let writesToSave: [(columnId: String, sets: [[WebResolvedAnswer]])] =
+                splitWrites ?? [(columnId: cellKey.columnId, sets: answerSets)]
 
             do {
-                _ = try await container.notebookInstrumentsRepository.saveResponses(
-                    classId: cellKey.classId,
-                    studentId: cellKey.studentId,
-                    columnId: cellKey.columnId,
-                    responses: responses,
-                    updatedAtEpochMs: ahora,
-                    deviceId: nil,
-                    syncVersion: 1
-                )
+                for write in writesToSave {
+                    let responses = Self.buildNotebookInstrumentResponses(
+                        classId: cellKey.classId,
+                        studentId: cellKey.studentId,
+                        columnId: write.columnId,
+                        answerSets: write.sets,
+                        instant: instant
+                    )
+                    guard !responses.isEmpty else { continue }
+                    _ = try await container.notebookInstrumentsRepository.saveResponses(
+                        classId: cellKey.classId,
+                        studentId: cellKey.studentId,
+                        columnId: write.columnId,
+                        responses: responses,
+                        updatedAtEpochMs: ahora,
+                        deviceId: nil,
+                        syncVersion: 1
+                    )
+                }
 
                 // Registrar en el ledger cada una de las entregas que contribuyeron a esta celda
                 for dec in cellDecisions {
@@ -1081,8 +1116,8 @@ extension KmpBridge {
         )
     }
 
-    /// Resumen de una coevaluación: media de cada alumno por criterio, sin contar
-    /// su autoevaluación, y las parejas que no casan.
+    /// Resumen de una auto + coevaluación: separa la autoevaluación de las
+    /// evaluaciones de compañeros, mantiene la media combinada y las parejas que no casan.
     func loadWebPeerResults(formInstanceId: String) async -> WebPeerResults? {
         guard let instancia = try? await container.webSubmissionsRepository
             .getFormInstance(formInstanceId: formInstanceId),
@@ -1099,6 +1134,11 @@ extension KmpBridge {
             }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         let alias = (try? await container.webSubmissionsRepository.listAliases(formInstanceId: formInstanceId)) ?? []
+        let studentIdByAlias = Dictionary(alias.map { ($0.alias, $0.studentId) }, uniquingKeysWith: { primero, _ in primero })
+        let peerTargets = (try? await container.webSubmissionsRepository.listPeerTargets(formInstanceId: formInstanceId)) ?? []
+        let includesSelf = peerTargets.contains { target in
+            studentIdByAlias[target.evaluatorAlias] == target.targetStudentId
+        }
         let grupo = classes.first(where: { $0.id == instancia.classId })?.name ?? "Grupo \(instancia.classId)"
         return WebPeerResults.build(
             title: instancia.title,
@@ -1106,8 +1146,210 @@ extension KmpBridge {
             manifest: manifiesto,
             roster: roster,
             evaluations: WebPeerEvaluationStore.forForm(formInstanceId)?.allEvaluations ?? [],
-            studentIdByAlias: Dictionary(alias.map { ($0.alias, $0.studentId) }, uniquingKeysWith: { primero, _ in primero })
+            studentIdByAlias: studentIdByAlias,
+            includesSelf: includesSelf
         )
+    }
+
+    /// Desglose Auto vs. Coevaluación para todas las columnas con formulario `peer`
+    /// de una clase. Se carga una vez por clase (nunca por celda) para alimentar
+    /// el inspector del Cuaderno y el aviso discreto de celdas incompletas.
+    func loadWebPeerCellBreakdowns(classId: Int64) async -> [String: [Int64: WebPeerCellBreakdown]] {
+        let instancias = (try? await container.webSubmissionsRepository
+            .listFormInstancesForClass(classId: classId)) ?? []
+        let peerInstancias = instancias
+            .filter { $0.mode == "peer" }
+            .sorted { $0.createdAtEpochMs > $1.createdAtEpochMs }
+
+        var vistaPorColumna: Set<String> = []
+        var resultado: [String: [Int64: WebPeerCellBreakdown]] = [:]
+
+        for instancia in peerInstancias {
+            guard !vistaPorColumna.contains(instancia.columnId) else { continue }
+            guard let evaluations = WebPeerEvaluationStore.forForm(instancia.formInstanceId)?.allEvaluations,
+                  !evaluations.isEmpty else { continue }
+            vistaPorColumna.insert(instancia.columnId)
+
+            let alias = (try? await container.webSubmissionsRepository.listAliases(formInstanceId: instancia.formInstanceId)) ?? []
+            let studentIdByAlias = Dictionary(alias.map { ($0.alias, $0.studentId) }, uniquingKeysWith: { primero, _ in primero })
+            let peerTargets = (try? await container.webSubmissionsRepository.listPeerTargets(formInstanceId: instancia.formInstanceId)) ?? []
+            let includesSelf = peerTargets.contains { target in
+                studentIdByAlias[target.evaluatorAlias] == target.targetStudentId
+            }
+
+            let split = WebPeerColumnSplit.load(forForm: instancia.formInstanceId)
+            let porAlumno = WebPeerResults.buildCellBreakdowns(
+                formTitle: instancia.title,
+                evaluations: evaluations,
+                studentIdByAlias: studentIdByAlias,
+                includesSelf: includesSelf,
+                isSplitColumn: split != nil
+            )
+            if !porAlumno.isEmpty {
+                resultado[instancia.columnId] = porAlumno
+                if let split {
+                    resultado[split.selfColumnId] = porAlumno
+                }
+            }
+        }
+
+        return resultado
+    }
+
+    private static func buildNotebookInstrumentResponses(
+        classId: Int64,
+        studentId: Int64,
+        columnId: String,
+        answerSets: [[WebResolvedAnswer]],
+        instant: Instant
+    ) -> [NotebookInstrumentResponse] {
+        var answersByItemId: [String: [WebResolvedAnswer]] = [:]
+        for set in answerSets {
+            for ans in set {
+                answersByItemId[ans.itemId, default: []].append(ans)
+            }
+        }
+        var responses: [NotebookInstrumentResponse] = []
+        for (itemId, answers) in answersByItemId {
+            guard let combinada = WebAnswerCombiner.combine(answers) else { continue }
+            responses.append(
+                NotebookInstrumentResponse(
+                    classId: classId,
+                    studentId: studentId,
+                    columnId: columnId,
+                    itemId: itemId,
+                    textValue: combinada.text,
+                    boolValue: combinada.bool.map { KotlinBoolean(value: $0) },
+                    numberValue: combinada.number.map { KotlinDouble(value: $0) },
+                    trace: AuditTrace(
+                        authorUserId: nil,
+                        createdAt: instant,
+                        updatedAt: instant,
+                        associatedGroupId: nil,
+                        deviceId: nil,
+                        syncVersion: 1
+                    )
+                )
+            )
+        }
+        return responses
+    }
+
+    /// Crea la columna gemela de autoevaluación en el Cuaderno (con su propia copia
+    /// del instrumento estructurado) y guarda el mapa en `peer-split.json`.
+    private func createSelfEvaluationSplitColumnIfNeeded(
+        classId: Int64,
+        sourceColumnId: String,
+        sourceTemplate: NotebookInstrumentTemplate,
+        sourceItems: [NotebookInstrumentItem],
+        formInstanceId: String,
+        itemPairs: [(webItemId: String, itemId: String)],
+        nowEpochMs: Int64
+    ) async throws {
+        let snapshot = try? await container.notebookRepository.loadNotebookSnapshot(classId: classId)
+        guard let sourceColumn = snapshot?.columns.first(where: { $0.id == sourceColumnId }) else {
+            return
+        }
+
+        let suffix = String(formInstanceId.prefix(8)).lowercased()
+        let selfColumnId = "auto_\(suffix)"
+        let selfTitle = "\(sourceColumn.title) · Auto"
+        let instant = Instant.companion.fromEpochMilliseconds(epochMilliseconds: nowEpochMs)
+        let trace = AuditTrace(
+            authorUserId: nil,
+            createdAt: instant,
+            updatedAt: instant,
+            associatedGroupId: KotlinLong(value: classId),
+            deviceId: localDeviceId,
+            syncVersion: 1
+        )
+
+        let selfColumn = NotebookColumnDefinition(
+            id: selfColumnId,
+            title: selfTitle,
+            type: sourceColumn.type,
+            categoryKind: sourceColumn.categoryKind,
+            instrumentKind: sourceColumn.instrumentKind,
+            inputKind: sourceColumn.inputKind,
+            evaluationId: nil,
+            rubricId: nil,
+            formula: nil,
+            weight: sourceColumn.weight,
+            dateEpochMs: sourceColumn.dateEpochMs,
+            unitOrSituation: sourceColumn.unitOrSituation,
+            competencyCriteriaIds: sourceColumn.competencyCriteriaIds,
+            scaleKind: sourceColumn.scaleKind,
+            tabIds: sourceColumn.tabIds,
+            sessions: sourceColumn.sessions,
+            sharedAcrossTabs: sourceColumn.sharedAcrossTabs,
+            colorHex: sourceColumn.colorHex,
+            iconName: sourceColumn.iconName,
+            order: sourceColumn.order + 1,
+            widthDp: sourceColumn.widthDp,
+            categoryId: sourceColumn.categoryId,
+            ordinalLevels: sourceColumn.ordinalLevels,
+            availableIcons: sourceColumn.availableIcons,
+            countsTowardAverage: sourceColumn.countsTowardAverage,
+            isPinned: sourceColumn.isPinned,
+            isHidden: false,
+            visibility: .visible,
+            isLocked: false,
+            isTemplate: false,
+            emptyCellPolicy: sourceColumn.emptyCellPolicy,
+            trace: trace
+        )
+        try await container.notebookRepository.saveColumn(classId: classId, column: selfColumn)
+
+        let selfTemplateId = "template_\(selfColumnId)"
+        var selfItemIdByOriginalItemId: [String: String] = [:]
+        let clonedItems: [NotebookInstrumentItem] = sourceItems
+            .sorted { $0.order < $1.order }
+            .map { item in
+                let newId = "item_\(selfColumnId)_\(item.id)"
+                selfItemIdByOriginalItemId[item.id] = newId
+                return NotebookInstrumentItem(
+                    id: newId,
+                    templateId: selfTemplateId,
+                    key: item.key,
+                    title: item.title,
+                    type: item.type,
+                    options: item.options,
+                    required: item.required,
+                    order: item.order,
+                    helpText: item.helpText,
+                    trace: trace
+                )
+            }
+
+        let clonedTemplate = NotebookInstrumentTemplate(
+            id: selfTemplateId,
+            classId: classId,
+            columnId: selfColumnId,
+            evaluationId: nil,
+            title: selfTitle,
+            kind: sourceTemplate.kind,
+            inputKind: sourceTemplate.inputKind,
+            source: sourceTemplate.source,
+            trace: trace
+        )
+        try await container.notebookInstrumentsRepository.saveTemplate(
+            template: clonedTemplate,
+            items: clonedItems
+        )
+
+        var selfItemIdByWebItemId: [String: String] = [:]
+        for entry in itemPairs {
+            if let mapped = selfItemIdByOriginalItemId[entry.itemId] {
+                selfItemIdByWebItemId[entry.webItemId] = mapped
+            }
+        }
+
+        let split = WebPeerColumnSplit(
+            selfColumnId: selfColumnId,
+            selfColumnTitle: selfTitle,
+            selfItemIdByWebItemId: selfItemIdByWebItemId
+        )
+        try split.save(forForm: formInstanceId)
     }
 
     /// El docente ha abierto la ficha: sus paradas dejan de marcarse como nuevas.

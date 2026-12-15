@@ -1,12 +1,13 @@
-#if os(macOS)
 import SwiftUI
 
-/// Resultados de una coevaluación: quién ha enviado, cuántas evaluaciones recibe
-/// cada alumno, su media por criterio y las parejas que no casan. Desde aquí se
-/// manda a cada alumno su media por correo.
+/// Resultados de una auto + coevaluación: separa la autoevaluación de las
+/// evaluaciones recibidas de compañeros, muestra la media combinada del Cuaderno
+/// y señala qué alumnos están incompletos (solo auto o solo coevaluación) o qué
+/// parejas no casan. Desde macOS también permite mandar a cada alumno su media
+/// de coevaluación por correo.
 ///
 /// Gemela de `WebPassportProgressSheet`: al abrirse recoge del buzón y después
-/// pinta lo que hay guardado en este Mac.
+/// pinta lo que hay guardado en este dispositivo.
 struct WebPeerResultsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -15,11 +16,27 @@ struct WebPeerResultsSheet: View {
     /// Recoge del buzón. Devuelve un mensaje de error si no se pudo.
     let collect: () async -> String?
 
+    private enum FilterMode: String, CaseIterable, Identifiable {
+        case all
+        case incomplete
+
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .all: return "Todos"
+            case .incomplete: return "Incompletos"
+            }
+        }
+    }
+
     @State private var results: WebPeerResults?
     @State private var loading = true
     @State private var collecting = false
     @State private var collectError: String?
+    @State private var filterMode: FilterMode = .all
+    #if os(macOS)
     @State private var showingMail = false
+    #endif
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,25 +44,48 @@ struct WebPeerResultsSheet: View {
             Divider()
             content
         }
-        .frame(minWidth: 760, minHeight: 560)
-        .task { await refresh(collectFirst: true) }
+        #if os(macOS)
+        .frame(minWidth: 780, minHeight: 560)
         .sheet(isPresented: $showingMail) {
             if let results {
                 WebPeerResultsMailSheet(results: results)
             }
         }
+        #else
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+        #endif
+        .task { await refresh(collectFirst: true) }
     }
 
     private var header: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(task.title)
-                    .font(.title2.weight(.bold))
-                Text("\(task.groupName) · Coevaluación")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                headerTitle
+                Spacer(minLength: 8)
+                headerActions
             }
-            Spacer(minLength: 8)
+            VStack(alignment: .leading, spacing: 12) {
+                headerTitle
+                headerActions
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+    }
+
+    private var headerTitle: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(task.title)
+                .font(.title2.weight(.bold))
+            Text("\(task.groupName) · \(results?.includesSelf == true ? "Auto + Coevaluación" : "Coevaluación")")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var headerActions: some View {
+        HStack(spacing: 8) {
             if collecting {
                 ProgressView().controlSize(.small)
                     .accessibilityLabel("Recogiendo del buzón")
@@ -53,18 +93,18 @@ struct WebPeerResultsSheet: View {
             Button {
                 Task { await refresh(collectFirst: true) }
             } label: {
-                Label("Comprobar respuestas nuevas", systemImage: "arrow.clockwise")
+                Label("Comprobar", systemImage: "arrow.clockwise")
             }
             .buttonStyle(.bordered)
             .disabled(collecting)
+            #if os(macOS)
             Button("Enviar resultados…") { showingMail = true }
                 .buttonStyle(.borderedProminent)
                 .disabled((results?.evaluationCount ?? 0) == 0)
+            #endif
             Button("Cerrar") { dismiss() }
                 .keyboardShortcut(.cancelAction)
         }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 16)
     }
 
     @ViewBuilder
@@ -79,21 +119,21 @@ struct WebPeerResultsSheet: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let results {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 24) {
                     if let collectError {
                         Label("No se pudo abrir el buzón. Lo que ya tenías sigue aquí. (\(collectError))", systemImage: "exclamationmark.triangle")
                             .font(.callout.weight(.semibold))
                             .foregroundStyle(.orange)
-                            .padding(12)
+                            .padding(16)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    if results.evaluationCount == 0 {
+                    if !results.hasAnySubmission {
                         emptyState
                     } else {
                         summary(results)
                         if !results.mismatches.isEmpty { mismatchNote(results.mismatches) }
-                        table(results)
+                        tableSection(results)
                     }
                 }
                 .padding(24)
@@ -105,10 +145,12 @@ struct WebPeerResultsSheet: View {
                     .foregroundStyle(.secondary)
                 Text("No se pudo abrir esta coevaluación")
                     .font(.headline)
-                Text("Puede que se publicara desde otro Mac.")
+                Text("Puede que se publicara desde otro dispositivo o que todavía no se haya sincronizado.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             }
+            .padding(24)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
@@ -129,30 +171,62 @@ struct WebPeerResultsSheet: View {
     }
 
     private func summary(_ results: WebPeerResults) -> some View {
-        HStack(spacing: 12) {
-            tile("Han enviado algo", "\(results.studentsWhoSent) de \(results.rows.count)")
-            tile("Evaluaciones recibidas", "\(results.evaluationCount)")
-            tile("Parejas que no coinciden", "\(results.mismatches.count)", warning: !results.mismatches.isEmpty)
+        let tiles = summaryTiles(results)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                ForEach(tiles) { item in
+                    tile(item.label, item.value, warning: item.warning)
+                }
+            }
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                ForEach(tiles) { item in
+                    tile(item.label, item.value, warning: item.warning)
+                }
+            }
         }
     }
 
+    private struct SummaryTile: Identifiable {
+        let id: String
+        let label: String
+        let value: String
+        let warning: Bool
+    }
+
+    private func summaryTiles(_ results: WebPeerResults) -> [SummaryTile] {
+        var items: [SummaryTile] = [
+            SummaryTile(id: "sent", label: "Han enviado algo", value: "\(results.studentsWhoSent) de \(results.rows.count)", warning: false),
+        ]
+        if results.includesSelf {
+            items.append(SummaryTile(id: "complete", label: "Auto + Co completas", value: "\(results.completeCount) de \(results.rows.count)", warning: false))
+            items.append(SummaryTile(id: "incomplete", label: "Incompletos (solo una parte)", value: "\(results.incompleteCount)", warning: results.incompleteCount > 0))
+        } else {
+            items.append(SummaryTile(id: "evals", label: "Evaluaciones recibidas", value: "\(results.evaluationCount)", warning: false))
+        }
+        if !results.mismatches.isEmpty || !results.includesSelf {
+            items.append(SummaryTile(id: "mismatches", label: "Parejas que no coinciden", value: "\(results.mismatches.count)", warning: !results.mismatches.isEmpty))
+        }
+        return items
+    }
+
     private func tile(_ label: String, _ value: String, warning: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 4) {
             Text(label)
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Text(value)
                 .font(.title2.weight(.bold))
+                .monospacedDigit()
                 .foregroundStyle(warning ? Color.orange : Color.primary)
         }
-        .padding(14)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityElement(children: .combine)
     }
 
     private func mismatchNote(_ mismatches: [WebPeerResults.Mismatch]) -> some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: 12) {
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
@@ -170,41 +244,102 @@ struct WebPeerResultsSheet: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(12)
+        .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 
-    private func table(_ results: WebPeerResults) -> some View {
+    @ViewBuilder
+    private func tableSection(_ results: WebPeerResults) -> some View {
+        let filteredRows: [WebPeerResults.Row] = {
+            switch filterMode {
+            case .all: return results.rows
+            case .incomplete: return results.rows.filter { $0.sourceStatus.isIncomplete }
+            }
+        }()
+
+        VStack(alignment: .leading, spacing: 12) {
+            if results.includesSelf && results.incompleteCount > 0 {
+                HStack(spacing: 12) {
+                    Picker("Filtro", selection: $filterMode) {
+                        ForEach(FilterMode.allCases) { mode in
+                            Text(mode == .incomplete ? "\(mode.label) (\(results.incompleteCount))" : mode.label)
+                                .tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 280)
+                    Spacer()
+                }
+            }
+
+            ScrollView(.horizontal, showsIndicators: true) {
+                table(results, rows: filteredRows)
+            }
+        }
+    }
+
+    private func table(_ results: WebPeerResults, rows: [WebPeerResults.Row]) -> some View {
         Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 10) {
             GridRow {
                 Text("Alumno")
-                Text("Evaluaciones")
+                if results.includesSelf {
+                    Text("Estado")
+                    Text("Autoeval.")
+                }
+                Text("Coeval.")
+                if results.includesSelf {
+                    Text("Δ")
+                        .help("Diferencia Autoevaluación − Coevaluación")
+                }
                 ForEach(results.criteria) { Text($0.title) }
-                Text("Media 1-4")
+                if results.includesSelf {
+                    Text("Cuaderno")
+                        .help("Media combinada (autoevaluación + compañeros) que se guarda en la celda")
+                }
+                #if os(macOS)
                 Text("Correo")
+                #endif
             }
             .font(.caption.weight(.semibold))
             .foregroundStyle(.secondary)
             Divider().gridCellUnsizedAxes(.horizontal)
-            ForEach(results.rows) { fila in
+            ForEach(rows) { fila in
                 GridRow {
                     Text(fila.name)
-                    Text("\(fila.evaluationCount)").monospacedDigit()
-                    if fila.evaluationCount == 0 {
-                        Text("Nadie le ha evaluado todavía")
-                            .foregroundStyle(.secondary)
-                            .gridCellColumns(results.criteria.count + 1)
-                    } else {
-                        ForEach(Array(fila.averages.enumerated()), id: \.offset) { _, media in
-                            Text(media.map { WebPeerResultsMail.format($0, locale: "es") } ?? "–").monospacedDigit()
+                        .lineLimit(1)
+                    if results.includesSelf {
+                        statusBadge(for: fila.sourceStatus)
+                        Text(fila.selfOverall.map { WebPeerResultsMail.format($0, locale: "es") } ?? (fila.hasSelfEvaluation ? "Sí" : "–"))
+                            .monospacedDigit()
+                            .foregroundStyle(fila.hasSelfEvaluation ? Color.primary : Color.secondary)
+                    }
+                    peerSummaryCell(fila)
+                    if results.includesSelf {
+                        deltaCell(fila.selfPeerDelta)
+                    }
+                    if !results.criteria.isEmpty {
+                        if fila.evaluationCount == 0 {
+                            Text(fila.hasSelfEvaluation ? "Solo autoevaluación" : "Sin evaluaciones")
+                                .foregroundStyle(.secondary)
+                                .gridCellColumns(results.criteria.count)
+                        } else {
+                            ForEach(Array(fila.averages.enumerated()), id: \.offset) { _, media in
+                                Text(media.map { WebPeerResultsMail.format($0, locale: "es") } ?? "–")
+                                    .monospacedDigit()
+                            }
                         }
-                        Text(fila.overall.map { WebPeerResultsMail.format($0, locale: "es") } ?? "–")
+                    }
+                    if results.includesSelf {
+                        Text(fila.combinedOverall.map { WebPeerResultsMail.format($0, locale: "es") } ?? "–")
                             .fontWeight(.semibold)
                             .monospacedDigit()
                     }
+                    #if os(macOS)
                     Text(WebSubmissionBulkMailPlanner.isPlausibleAddress(fila.email ?? "") ? "Sí" : "Sin correo")
                         .foregroundStyle(WebSubmissionBulkMailPlanner.isPlausibleAddress(fila.email ?? "") ? Color.primary : Color.orange)
+                    #endif
                 }
                 .font(.callout)
             }
@@ -212,6 +347,54 @@ struct WebPeerResultsSheet: View {
         .padding(16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .accessibilityLabel("Resultados por alumno")
+    }
+
+    private func statusBadge(for status: WebPeerResults.SourceStatus) -> some View {
+        let tint: Color = switch status {
+        case .complete: .green
+        case .selfOnly, .peerOnly: .orange
+        case .pending: .secondary
+        }
+        return Text(status.shortLabel)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(tint.opacity(0.14), in: Capsule())
+    }
+
+    private func peerSummaryCell(_ fila: WebPeerResults.Row) -> some View {
+        Group {
+            if fila.evaluationCount == 0 {
+                Text("–")
+                    .foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 4) {
+                    Text(fila.overall.map { WebPeerResultsMail.format($0, locale: "es") } ?? "–")
+                        .fontWeight(.semibold)
+                    Text("(\(fila.evaluationCount))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .monospacedDigit()
+            }
+        }
+    }
+
+    private func deltaCell(_ delta: Double?) -> some View {
+        Group {
+            if let delta {
+                let formatted = WebPeerResultsMail.format(abs(delta), locale: "es")
+                let prefix = delta > 0.05 ? "+" : (delta < -0.05 ? "−" : "")
+                let color: Color = abs(delta) >= 0.75 ? .orange : .secondary
+                Text("\(prefix)\(formatted)")
+                    .monospacedDigit()
+                    .foregroundStyle(color)
+            } else {
+                Text("–")
+                    .foregroundStyle(.secondary)
+            }
+        }
     }
 
     private func refresh(collectFirst: Bool) async {
@@ -224,6 +407,8 @@ struct WebPeerResultsSheet: View {
         loading = false
     }
 }
+
+#if os(macOS)
 
 /// Manda a cada alumno su media por Mail: en Borradores (de serie) o enviada.
 /// Nunca dice quién le evaluó.

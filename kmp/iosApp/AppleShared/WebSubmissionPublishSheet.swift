@@ -259,6 +259,18 @@ struct WebSubmissionPublishSheet: View {
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+
+            if peerOptions.includeSelf {
+                Toggle("Separar Auto y Co en dos columnas", isOn: $peerOptions.splitSelfAndPeerColumns)
+                    .font(.caption)
+                    .padding(.top, 4)
+                Text(peerOptions.splitSelfAndPeerColumns
+                     ? "Crea una columna «… · Auto» para la autoevaluación y deja esta solo para los compañeros, con pesos independientes en el Cuaderno."
+                     : "Guarda autoevaluación y coevaluación juntas en la misma celda del Cuaderno.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -978,4 +990,7 @@ struct WebPeerPublishOptions: Equatable {
     var peerPick = false
     /// Cada alumno recibe también su autoevaluación.
     var includeSelf = true
+    /// Crea una columna gemela para la autoevaluación y deja la columna original
+    /// únicamente para la coevaluación de compañeros.
+    var splitSelfAndPeerColumns = true
 }

@@ -28,6 +28,8 @@ struct NotebookCellDisplaySnapshot: Equatable {
     let stampIcon: String?
     let hasNote: Bool
     let attachmentCount: Int
+    let peerCoverageWarning: String?
+    let peerCoverageTooltip: String?
 
     init(
         numericText: String = "",
@@ -37,7 +39,9 @@ struct NotebookCellDisplaySnapshot: Equatable {
         rubricText: String = "",
         stampIcon: String? = nil,
         hasNote: Bool = false,
-        attachmentCount: Int = 0
+        attachmentCount: Int = 0,
+        peerCoverageWarning: String? = nil,
+        peerCoverageTooltip: String? = nil
     ) {
         self.numericText = numericText
         self.text = text
@@ -47,6 +51,8 @@ struct NotebookCellDisplaySnapshot: Equatable {
         self.stampIcon = stampIcon
         self.hasNote = hasNote
         self.attachmentCount = attachmentCount
+        self.peerCoverageWarning = peerCoverageWarning
+        self.peerCoverageTooltip = peerCoverageTooltip
     }
 }
 
@@ -755,6 +761,26 @@ private struct NotebookStatefulEditableTableCell: View {
                     Spacer()
                 }
                 .padding(4)
+            }
+
+            if let peerWarning = displaySnapshot.peerCoverageWarning {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        Text(peerWarning)
+                            .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(.orange.opacity(0.14), in: Capsule())
+                            .lineLimit(1)
+                            .help(displaySnapshot.peerCoverageTooltip ?? peerWarning)
+                            .accessibilityLabel(displaySnapshot.peerCoverageTooltip ?? peerWarning)
+                    }
+                }
+                .padding(3)
+                .allowsHitTesting(false)
             }
 
             cellStateOverlay
@@ -2241,6 +2267,26 @@ private struct NotebookReadOnlyCellChrome<Content: View>: View {
                     Spacer()
                 }
                 .padding(4)
+            }
+
+            if let peerWarning = displaySnapshot?.peerCoverageWarning {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        Text(peerWarning)
+                            .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(.orange.opacity(0.14), in: Capsule())
+                            .lineLimit(1)
+                            .help(displaySnapshot?.peerCoverageTooltip ?? peerWarning)
+                            .accessibilityLabel(displaySnapshot?.peerCoverageTooltip ?? peerWarning)
+                    }
+                }
+                .padding(3)
+                .allowsHitTesting(false)
             }
 
             cellStateOverlay

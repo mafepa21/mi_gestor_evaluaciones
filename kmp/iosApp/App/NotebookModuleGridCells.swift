@@ -978,6 +978,9 @@ extension NotebookModuleView {
         let stampIcon = annotation.icon
         let hasNote = !(annotation.note?.isEmpty ?? true)
         let attachmentCount = annotation.attachmentCount
+        let peerBreakdown = webPeerBreakdownsByColumn[column.id]?[item.student.id]
+        let peerWarning = peerBreakdown?.incompleteCellBadge
+        let peerTooltip = peerBreakdown?.incompleteCellTooltip
 
         // Instrumento estructurado (rejilla 1-4, formulario, quiz, checklist):
         // la nota cruda vive en `persistedGrades` (`1-4` o `0-10`) y el progreso ("Completo", "3/5")
@@ -989,7 +992,9 @@ extension NotebookModuleView {
                 text: persistedStructuredText(for: item, column: column),
                 stampIcon: stampIcon,
                 hasNote: hasNote,
-                attachmentCount: attachmentCount
+                attachmentCount: attachmentCount,
+                peerCoverageWarning: peerWarning,
+                peerCoverageTooltip: peerTooltip
             )
         }
 

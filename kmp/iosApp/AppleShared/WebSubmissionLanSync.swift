@@ -8,6 +8,7 @@ struct WebSubmissionFormAsset: Codable, Equatable {
     var privateKeyBase64: String?
     var readToken: String?
     var peerJSON: String?
+    var peerSplitJSON: String?
     var passportJSON: String?
 }
 
@@ -54,6 +55,7 @@ enum WebSubmissionLanSync {
                     privateKeyBase64: nonEmpty(l.privateKeyBase64) ?? nonEmpty(r.privateKeyBase64),
                     readToken: nonEmpty(l.readToken) ?? nonEmpty(r.readToken),
                     peerJSON: nonEmpty(l.peerJSON) ?? nonEmpty(r.peerJSON),
+                    peerSplitJSON: nonEmpty(l.peerSplitJSON) ?? nonEmpty(r.peerSplitJSON),
                     passportJSON: nonEmpty(l.passportJSON) ?? nonEmpty(r.passportJSON)
                 )
                 if combined != l { changedLocal = true }
@@ -184,6 +186,7 @@ enum WebSubmissionLanSync {
             let privateKey = WebSubmissionKeychain.load(reference: WebSubmissionKeychain.reference(for: formId))?.base64EncodedString()
             let readToken = WebSubmissionInbox.readToken(formInstanceId: formId)
             let peerJSON = folder.flatMap { try? String(contentsOf: $0.appendingPathComponent("coevaluaciones.json"), encoding: .utf8) }
+            let peerSplitJSON = folder.flatMap { try? String(contentsOf: $0.appendingPathComponent(WebPeerColumnSplit.fileName), encoding: .utf8) }
             let passportJSON = folder.flatMap { try? String(contentsOf: $0.appendingPathComponent("pasaporte.json"), encoding: .utf8) }
 
             let asset = WebSubmissionFormAsset(
@@ -192,6 +195,7 @@ enum WebSubmissionLanSync {
                 privateKeyBase64: nonEmpty(privateKey),
                 readToken: nonEmpty(readToken),
                 peerJSON: nonEmpty(peerJSON),
+                peerSplitJSON: nonEmpty(peerSplitJSON),
                 passportJSON: nonEmpty(passportJSON)
             )
             if asset != WebSubmissionFormAsset() {
@@ -220,6 +224,12 @@ enum WebSubmissionLanSync {
                     let target = folder.appendingPathComponent("coevaluaciones.json")
                     if !FileManager.default.fileExists(atPath: target.path) {
                         try? peerJSON.write(to: target, atomically: true, encoding: .utf8)
+                    }
+                }
+                if let peerSplitJSON = nonEmpty(asset.peerSplitJSON) {
+                    let target = folder.appendingPathComponent(WebPeerColumnSplit.fileName)
+                    if !FileManager.default.fileExists(atPath: target.path) {
+                        try? peerSplitJSON.write(to: target, atomically: true, encoding: .utf8)
                     }
                 }
                 if let passportJSON = nonEmpty(asset.passportJSON) {

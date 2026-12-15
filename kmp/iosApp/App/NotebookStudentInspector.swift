@@ -18,6 +18,7 @@ struct NotebookStudentInspector: View {
     let evaluationText: String
     let rubricText: String
     let groupComparison: NotebookGroupComparison?
+    var peerBreakdown: WebPeerCellBreakdown? = nil
     let semanticIcons: [String]
     let aiSectionTitle: String?
     let aiSectionOrigin: String?
@@ -60,6 +61,9 @@ struct NotebookStudentInspector: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 inspectorHeader
+                if let peerBreakdown {
+                    peerBreakdownSection(peerBreakdown)
+                }
                 averageSection
                 pendingColumnsSection
                 observationsSection
@@ -144,6 +148,96 @@ struct NotebookStudentInspector: View {
             }
         }
         .notebookInspectorCard()
+    }
+
+    private func peerBreakdownSection(_ breakdown: WebPeerCellBreakdown) -> some View {
+        let statusTint: Color = switch breakdown.sourceStatus {
+        case .complete: .green
+        case .selfOnly, .peerOnly: .orange
+        case .pending: .secondary
+        }
+
+        return NotebookInspectorSection(title: "Auto y coevaluación", systemImage: "person.2") {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text(breakdown.sourceStatus.shortLabel)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(statusTint)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(statusTint.opacity(0.14), in: Capsule())
+
+                    if let warning = breakdown.incompleteCellTooltip {
+                        Text(warning)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 8) {
+                    if breakdown.includesSelf {
+                        peerBreakdownRow(
+                            label: "Autoevaluación",
+                            value: breakdown.selfAverage.map { WebPeerResultsMail.format($0, locale: "es") }
+                                ?? (breakdown.hasSelfEvaluation ? "Enviada" : "Sin enviar"),
+                            detail: nil,
+                            isMissing: !breakdown.hasSelfEvaluation
+                        )
+                    }
+
+                    peerBreakdownRow(
+                        label: "Coevaluación",
+                        value: breakdown.peerAverage.map { WebPeerResultsMail.format($0, locale: "es") }
+                            ?? (breakdown.peerCount > 0 ? "Recibida" : "Sin evaluaciones"),
+                        detail: breakdown.peerCount > 0
+                            ? "\(breakdown.peerCount) \(breakdown.peerCount == 1 ? "compañero" : "compañeros")"
+                            : nil,
+                        isMissing: breakdown.peerCount == 0
+                    )
+
+                    if breakdown.includesSelf, let combined = breakdown.combinedAverage {
+                        peerBreakdownRow(
+                            label: "Combinada en Cuaderno",
+                            value: WebPeerResultsMail.format(combined, locale: "es"),
+                            detail: breakdown.selfPeerDelta.map { delta in
+                                let formatted = WebPeerResultsMail.format(abs(delta), locale: "es")
+                                let prefix = delta > 0.05 ? "+" : (delta < -0.05 ? "−" : "")
+                                return "Δ Auto − Co: \(prefix)\(formatted)"
+                            },
+                            isMissing: false,
+                            emphasized: true
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private func peerBreakdownRow(
+        label: String,
+        value: String,
+        detail: String?,
+        isMissing: Bool,
+        emphasized: Bool = false
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label)
+                    .font(.caption.weight(emphasized ? .semibold : .medium))
+                    .foregroundStyle(emphasized ? .primary : .secondary)
+                if let detail {
+                    Text(detail)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            Text(value)
+                .font(emphasized ? .callout.weight(.bold) : .callout.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(isMissing ? Color.orange : Color.primary)
+        }
     }
 
     private var averageSection: some View {

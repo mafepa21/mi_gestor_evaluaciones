@@ -137,7 +137,6 @@ struct WebSubmissionTaskDetailPane: View {
                 .disabled(isBusy)
             }
 
-            #if os(macOS)
             if task.mode == "peer" {
                 Button {
                     onOpenPeer()
@@ -148,7 +147,6 @@ struct WebSubmissionTaskDetailPane: View {
                 .buttonStyle(.bordered)
                 .disabled(isBusy)
             }
-            #endif
 
             statusPill
 

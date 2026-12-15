@@ -80,6 +80,7 @@ struct NotebookModuleView: View {
     @State var isCreateCategoryAlertPresented = false
     @State var isGroupManagementPresented = false
     @State var classSituations: [LearningSituation] = []
+    @State var webPeerBreakdownsByColumn: [String: [Int64: WebPeerCellBreakdown]] = [:]
     @AppStorage("notebook.groupByWorkGroupMode") var groupByWorkGroupMode = "none"
     var groupByWorkGroup: Bool {
         groupByWorkGroupMode != "none"
@@ -1621,6 +1622,9 @@ struct NotebookModuleView: View {
                 .task(id: physicalColumnRepairKey(data: data)) {
                     await repairPhysicalColumnsIfNeeded(data: data)
                 }
+                .task(id: "\(data.sheet.classId)-\(data.sheet.columns.count)") {
+                    webPeerBreakdownsByColumn = await bridge.loadWebPeerCellBreakdowns(classId: data.sheet.classId)
+                }
                 .sheet(item: $cellStampRequest) { request in
                     cellStampSheet(request: request, data: data)
                 }
@@ -2524,6 +2528,7 @@ struct NotebookModuleView: View {
             currentClassId: currentClass?.id,
             semanticIcons: semanticInspectorIcons,
             auditEvents: currentSelectionAuditEvents,
+            webPeerBreakdownsByColumn: webPeerBreakdownsByColumn,
             inspectorSelection: inspectorSelectionBinding,
             isInspectorPresented: isInspectorPresentedBinding,
             inspectorNoteDraft: inspectorNoteDraftBinding,

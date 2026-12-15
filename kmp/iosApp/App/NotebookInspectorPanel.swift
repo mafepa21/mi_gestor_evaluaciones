@@ -9,6 +9,7 @@ struct NotebookInspectorPanel: View {
     let currentClassId: Int64?
     let semanticIcons: [String]
     let auditEvents: [NotebookCellAuditEvent]
+    var webPeerBreakdownsByColumn: [String: [Int64: WebPeerCellBreakdown]] = [:]
     @Binding var inspectorSelection: NotebookInspectorSelection?
     @Binding var isInspectorPresented: Bool
     @Binding var inspectorNoteDraft: String
@@ -59,6 +60,7 @@ struct NotebookInspectorPanel: View {
         let persistedCell = column.map { selectedColumn in
             item.row.persistedCells.first(where: { $0.columnId == selectedColumn.id })
         } ?? nil
+        let peerBreakdown = column.flatMap { webPeerBreakdownsByColumn[$0.id]?[item.student.id] }
         let isAIColumn = column.map { bridge.isNotebookAICommentColumn($0) } ?? false
         let isSummaryColumnValue = column.map { isSummaryColumn($0) } ?? false
         let observations = recentObservations(for: item)
@@ -100,6 +102,7 @@ struct NotebookInspectorPanel: View {
             evaluationText: column.map { evaluationTitle($0) } ?? "Media del alumno",
             rubricText: column.map { rubricTitle($0) } ?? rubricSummaryText(for: item),
             groupComparison: groupComparison(for: item, column: column),
+            peerBreakdown: peerBreakdown,
             semanticIcons: semanticIcons,
             aiSectionTitle: isAIColumn ? (isSummaryColumnValue ? "Síntesis pedagógica" : "Comentario IA") : nil,
             aiSectionOrigin: isAIColumn ? (isSummaryColumnValue ? "Columna de síntesis pedagógica editable" : "Columna de comentario IA editable") : nil,

@@ -131,3 +131,83 @@ struct WebPeerEvaluationStore {
         try JSONEncoder().encode(evaluations).write(to: fileURL, options: [.atomic, .completeFileProtection])
     }
 }
+
+/// Configuración de separación en dos columnas del Cuaderno para un mismo
+/// formulario web `peer`: la columna original guarda solo la coevaluación de
+/// compañeros y `selfColumnId` guarda solo la autoevaluación del alumno.
+///
+/// Vive en `EntregasWeb/<formInstanceId>/peer-split.json` y viaja por Sync LAN
+/// junto a `coevaluaciones.json`.
+struct WebPeerColumnSplit: Codable, Equatable {
+    static let fileName = "peer-split.json"
+
+    let selfColumnId: String
+    let selfColumnTitle: String
+    /// Mapa `webItemId` -> `NotebookInstrumentItem.id` de la columna de autoevaluación.
+    let selfItemIdByWebItemId: [String: String]
+
+    static func fileURL(for formInstanceId: String) -> URL? {
+        WebSubmissionPrivateLinksStore.folderURL(for: formInstanceId)?
+            .appendingPathComponent(fileName)
+    }
+
+    static func load(forForm formInstanceId: String) -> WebPeerColumnSplit? {
+        guard let url = fileURL(for: formInstanceId),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(WebPeerColumnSplit.self, from: data)
+    }
+
+    func save(forForm formInstanceId: String) throws {
+        guard let url = Self.fileURL(for: formInstanceId) else { return }
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try JSONEncoder().encode(self).write(to: url, options: [.atomic, .completeFileProtection])
+    }
+}
+
+/// Separa las evaluaciones de un alumno entre autoevaluación (`evaluador == alumno`)
+/// y coevaluación de compañeros (`evaluador != alumno`), remapeando los ítems de la
+/// autoevaluación a los IDs de la columna gemela cuando el formulario usa dos columnas.
+enum WebPeerSplitRouter {
+    struct Partition: Equatable {
+        let selfAnswerSets: [[WebResolvedAnswer]]
+        let peerAnswerSets: [[WebResolvedAnswer]]
+    }
+
+    static func partition(
+        evaluations: [WebPeerEvaluationStore.Evaluation],
+        targetStudentId: Int64,
+        studentIdByAlias: [String: Int64],
+        split: WebPeerColumnSplit
+    ) -> Partition {
+        var selfSets: [[WebResolvedAnswer]] = []
+        var peerSets: [[WebResolvedAnswer]] = []
+
+        for ev in evaluations where ev.targetStudentId == targetStudentId {
+            let evaluatorId = studentIdByAlias[ev.evaluatorAlias]
+            if evaluatorId == targetStudentId {
+                let remapped = ev.answers.compactMap { ans -> WebResolvedAnswer? in
+                    guard let mappedItemId = split.selfItemIdByWebItemId[ans.webItemId] else { return nil }
+                    return WebResolvedAnswer(
+                        itemId: mappedItemId,
+                        webItemId: ans.webItemId,
+                        title: ans.title,
+                        type: ans.type,
+                        textValue: ans.textValue,
+                        boolValue: ans.boolValue,
+                        numberValue: ans.numberValue
+                    )
+                }
+                if !remapped.isEmpty {
+                    selfSets.append(remapped)
+                }
+            } else {
+                peerSets.append(ev.answers)
+            }
+        }
+
+        return Partition(selfAnswerSets: selfSets, peerAnswerSets: peerSets)
+    }
+}

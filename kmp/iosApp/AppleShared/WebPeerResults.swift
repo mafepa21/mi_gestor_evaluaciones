@@ -115,6 +115,7 @@ struct WebPeerResults {
     let groupName: String
     let locale: String
     let includesSelf: Bool
+    let isSplitInNotebook: Bool
     let criteria: [Criterion]
     let rows: [Row]
     let mismatches: [Mismatch]
@@ -160,7 +161,8 @@ struct WebPeerResults {
         roster: [RosterEntry],
         evaluations: [WebPeerEvaluationStore.Evaluation],
         studentIdByAlias: [String: Int64],
-        includesSelf: Bool? = nil
+        includesSelf: Bool? = nil,
+        isSplitInNotebook: Bool = false
     ) -> WebPeerResults {
         let criteria = manifest.items
             .filter { $0.type == .scale1To4 }
@@ -233,6 +235,7 @@ struct WebPeerResults {
             groupName: groupName,
             locale: manifest.locale,
             includesSelf: effectiveIncludesSelf,
+            isSplitInNotebook: isSplitInNotebook,
             criteria: criteria,
             rows: rows,
             mismatches: mismatches,

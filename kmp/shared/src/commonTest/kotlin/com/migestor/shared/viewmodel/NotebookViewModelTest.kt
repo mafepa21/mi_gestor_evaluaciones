@@ -1670,6 +1670,46 @@ class NotebookViewModelTest {
         }
     }
 
+    @Test
+    fun `saveColumns persists multiple columns with a single reconciliation reload`() = runTest {
+        val classId = 1L
+        val col1 = NotebookColumnDefinition(id = "col_1", title = "C1", type = NotebookColumnType.NUMERIC, order = 0, isHidden = true, visibility = NotebookColumnVisibility.HIDDEN)
+        val col2 = NotebookColumnDefinition(id = "col_2", title = "C2", type = NotebookColumnType.NUMERIC, order = 1, isHidden = true, visibility = NotebookColumnVisibility.HIDDEN)
+        val col3 = NotebookColumnDefinition(id = "col_3", title = "C3", type = NotebookColumnType.NUMERIC, order = 2, isHidden = true, visibility = NotebookColumnVisibility.HIDDEN)
+        val initialSnapshot = NotebookSheet(
+            classId = classId,
+            tabs = emptyList(),
+            columns = listOf(col1, col2, col3),
+            rows = emptyList(),
+        )
+        val repository = FakeNotebookRepository(initialSnapshot)
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val viewModel = createViewModel(repository, scope = scope)
+        try {
+            viewModel.selectClass(classId)
+            advanceUntilIdle()
+            val loadsAfterInit = repository.loadNotebookSnapshotCount
+
+            val updated = listOf(
+                col1.copy(isHidden = false, visibility = NotebookColumnVisibility.VISIBLE, order = 2),
+                col2.copy(isHidden = false, visibility = NotebookColumnVisibility.VISIBLE, order = 0),
+                col3.copy(isHidden = false, visibility = NotebookColumnVisibility.VISIBLE, order = 1),
+            )
+            viewModel.saveColumns(updated)
+            advanceUntilIdle()
+
+            assertEquals(3, repository.savedColumns.size)
+            assertEquals(
+                loadsAfterInit + 1,
+                repository.loadNotebookSnapshotCount,
+                "saveColumns debe disparar una única recarga de reconciliación para todo el lote"
+            )
+            assertEquals(listOf("col_1", "col_2", "col_3"), repository.savedColumns.map { it.id })
+        } finally {
+            scope.cancel()
+        }
+    }
+
     private fun createViewModel(
         repository: FakeNotebookRepository,
         scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),

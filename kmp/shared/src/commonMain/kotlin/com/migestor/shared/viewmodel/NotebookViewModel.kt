@@ -759,6 +759,49 @@ class NotebookViewModel(
         }
     }
 
+    /**
+     * Persiste varias columnas modificadas (p. ej. mostrar todas las ocultas o reordenar)
+     * en una sola actualización optimista y una única recarga de reconciliación.
+     */
+    fun saveColumns(columns: List<NotebookColumnDefinition>) {
+        val classId = activeClassId ?: return
+        if (columns.isEmpty()) return
+        scope.launch {
+            try {
+                val currentState = _state.value as? NotebookUiState.Data
+                val tabs = currentState?.sheet?.tabs.orEmpty()
+                val normalizedColumns = mutableListOf<NotebookColumnDefinition>()
+                for (column in columns) {
+                    if (currentState != null && !isFormulaColumnValid(column, currentState)) {
+                        continue
+                    }
+                    normalizedColumns += normalizeColumnPlacement(
+                        column = column,
+                        tabs = tabs,
+                        selectedTabId = _selectedTabId.value
+                    )
+                }
+                if (normalizedColumns.isEmpty()) return@launch
+
+                val updatedById = normalizedColumns.associateBy { it.id }
+                updateDataState { state ->
+                    val merged = state.sheet.columns
+                        .filterNot { it.id in updatedById }
+                        .plus(normalizedColumns)
+                        .sortedWith(compareBy<NotebookColumnDefinition> { it.order }.thenBy { it.id })
+                    state.copy(sheet = state.sheet.copy(columns = merged))
+                }
+
+                for (column in normalizedColumns) {
+                    notebookRepository.saveColumn(classId = classId, column = column)
+                }
+                selectClass(classId, force = true)
+            } catch (e: Exception) {
+                selectClass(classId, force = true)
+            }
+        }
+    }
+
     fun saveAverageConfiguration(updates: List<NotebookAverageColumnConfig>) {
         val classId = activeClassId ?: return
         if (updates.isEmpty()) return

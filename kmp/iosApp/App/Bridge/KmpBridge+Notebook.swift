@@ -292,6 +292,14 @@ extension KmpBridge {
         }
     }
 
+    func saveColumns(columns: [NotebookColumnDefinition]) {
+        guard !columns.isEmpty else { return }
+        notebookViewModel.saveColumns(columns: columns)
+        if let classId = notebookViewModel.currentClassId?.int64Value {
+            scheduleNotebookSnapshotSync(forClassId: classId)
+        }
+    }
+
     func saveAverageConfiguration(updates: [NotebookAverageColumnConfig]) {
         notebookViewModel.saveAverageConfiguration(updates: updates)
         if let classId = notebookViewModel.currentClassId?.int64Value {

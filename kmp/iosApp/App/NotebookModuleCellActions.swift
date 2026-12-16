@@ -338,15 +338,8 @@ extension NotebookModuleView {
         switch command {
         case .copy:
             copySelectedCell(data: data)
-            return
         case .paste:
             pasteIntoSelectedCell(data: data)
-            return
-        default:
-            break
-        }
-        #if os(macOS)
-        switch command {
         case .move(let direction):
             moveKeyboardSelection(direction: direction, data: data)
         case .edit:
@@ -355,12 +348,7 @@ extension NotebookModuleView {
             cancelKeyboardCapture()
         case .type(let text):
             typeIntoSelectedGrade(text, data: data)
-        case .copy, .paste:
-            break
         }
-        #else
-        navigateFromFocused(direction: navigationDirection, data: data)
-        #endif
     }
 
     func moveKeyboardSelection(direction: NotebookNavigationDirection, data: NotebookUiStateData) {

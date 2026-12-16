@@ -18,7 +18,7 @@ struct PlannerMacToolbarActions {
     /// `PlannerLiquidGlassControls` en iPad (`vm.selectionMode` / `vm.selectedSessionIds`).
     let isSelectionModeActive: Bool
     let canCopySelection: Bool
-    let shareText: String
+    let makeShareText: @MainActor () -> String
     let onPreviousMonth: () -> Void
     let onNextMonth: () -> Void
     let onTodayMonth: () -> Void
@@ -231,7 +231,7 @@ struct MacPlannerView: View {
                 canClearSchedulelessWeek: vm.canClearSchedulelessWeekSessions,
                 isSelectionModeActive: vm.selectionMode,
                 canCopySelection: !vm.selectedSessionIds.isEmpty,
-                shareText: vm.exportText(),
+                makeShareText: { vm.exportText() },
                 onPreviousMonth: { Task { await vm.previousMonth() } },
                 onNextMonth: { Task { await vm.nextMonth() } },
                 onTodayMonth: { Task { await vm.goToTodayMonth() } },

@@ -6,7 +6,7 @@ struct PlannerLiquidGlassControls: View {
     let canCopySelection: Bool
     let canClearSchedulelessWeek: Bool
     let isSelectionModeActive: Bool
-    let shareText: String
+    let makeShareText: @MainActor () -> String
     let onPreviousWeek: () -> Void
     let onNextWeek: () -> Void
     let onToday: () -> Void
@@ -67,7 +67,10 @@ struct PlannerLiquidGlassControls: View {
     private var secondaryMenu: some View {
         Menu {
             Button("Sincronizar", systemImage: "arrow.triangle.2.circlepath", action: onSync)
-            ShareLink(item: shareText) {
+            ShareLink(
+                item: NotebookExportTextItem(makeText: makeShareText),
+                preview: SharePreview("Planificación")
+            ) {
                 Label("Compartir planificación", systemImage: "square.and.arrow.up")
             }
             Divider()

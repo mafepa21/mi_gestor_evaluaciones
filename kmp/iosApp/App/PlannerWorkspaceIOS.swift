@@ -454,7 +454,10 @@ struct PlannerToolbar: View {
                 Label(SyncLanCancelAffordances.buttonTitle, systemImage: "xmark.circle")
             }
 
-            ShareLink(item: vm.exportText()) {
+            ShareLink(
+                item: NotebookExportTextItem { vm.exportText() },
+                preview: SharePreview("Planificación")
+            ) {
                 Label("Compartir planificación", systemImage: "square.and.arrow.up")
             }
 

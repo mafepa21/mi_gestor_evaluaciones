@@ -263,7 +263,8 @@ struct SdaStandingsTable: View {
 /// Los grupos viven en el Cuaderno: se selecciona ese curso y se espera a que cargue, así
 /// crear, renombrar, borrar o mover alumnos aquí es exactamente lo mismo que hacerlo allí.
 struct SdaWorkGroupsManagerSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     let classId: Int64
     /// SdA del torneo: se propone al crear un grupo nuevo.
     let learningSituationId: Int64?
@@ -276,6 +277,7 @@ struct SdaWorkGroupsManagerSheet: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) { [.init(($0.notebookState as? NotebookUiStateData)?.sheet.classId == classId)] }
         Group {
             if isReady {
                 NotebookGroupManagementSheet(bridge: bridge, defaultSituationId: learningSituationId) { message, _ in

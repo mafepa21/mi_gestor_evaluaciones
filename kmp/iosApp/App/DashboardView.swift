@@ -698,7 +698,8 @@ struct DashboardView: View {
 
 
 private struct DashboardQuickEvaluationSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     let initialClassId: Int64?
     let mode: DashboardMode
     @Environment(\.dismiss) private var dismiss
@@ -735,6 +736,13 @@ private struct DashboardQuickEvaluationSheet: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) {
+            [
+                .init($0.classes),
+                .init(ObjectIdentifier($0.notebookState as AnyObject)),
+                .init($0.studentsInClass),
+            ]
+        }
         DashboardEvaluationSheetScaffold(
             title: "Evaluación rápida",
             subtitle: "Registra una nota puntual sin salir del cockpit diario.",
@@ -983,7 +991,8 @@ struct ScaleButtonStyle: ButtonStyle {
 // MARK: - Formulario de nueva observación
 
 struct DashboardObservationSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     let initialClassId: Int64?
     @Environment(\.dismiss) private var dismiss
 
@@ -1003,6 +1012,7 @@ struct DashboardObservationSheet: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) { [.init($0.classes), .init($0.studentsInClass)] }
         NavigationStack {
             Form {
                 Section {

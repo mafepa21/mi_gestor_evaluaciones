@@ -717,6 +717,7 @@
 		A4FBB2376156A692FB457FE2 /* MacMeetingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A938799F8679B8D23E432B6E /* MacMeetingsView.swift */; };
 		A5180F527898A05083E23CF0 /* NotebookModuleToolbarState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A4E8D89679CED5E074F1005 /* NotebookModuleToolbarState.swift */; };
 		A570921304CA10A584E502E9 /* KmpBridge+Inclusion.swift in Sources */ = {isa = PBXBuildFile; fileRef = FA4C02C9A27EECEB3EFDABCB /* KmpBridge+Inclusion.swift */; };
+		A5ACFFDED1F49488ADDE7940 /* NotebookTier2ResponsivenessTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3640ED8679B05C3B277D0A2 /* NotebookTier2ResponsivenessTests.swift */; };
 		A753B63FE06EBD3905A9133B /* LanSyncDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 412BDB0BE52A021D8CFE19FE /* LanSyncDiscovery.swift */; };
 		A763BAAF440754459070E60B /* ScheduleWeekGridView.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE3C26A04796CFACD4AB0C44 /* ScheduleWeekGridView.swift */; };
 		A777AC52563DFFE923F94948 /* BracketTreeLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9AB5E7338C6BE0C86F20616 /* BracketTreeLayout.swift */; };
@@ -1657,6 +1658,7 @@
 		C18473DBCC65D84DAB60649B /* WebSubmissionFixtureConstants.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebSubmissionFixtureConstants.swift; sourceTree = "<group>"; };
 		C20918D0AFE00F50C0378076 /* MiGestorKMPiOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiGestorKMPiOSApp.swift; sourceTree = "<group>"; };
 		C2EB53505ACE7B6CA23A520F /* AppleFoundationAnalyticsService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleFoundationAnalyticsService.swift; sourceTree = "<group>"; };
+		C3640ED8679B05C3B277D0A2 /* NotebookTier2ResponsivenessTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookTier2ResponsivenessTests.swift; sourceTree = "<group>"; };
 		C37076419E1EB0A71DAC7915 /* WebPortalGradesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPortalGradesView.swift; sourceTree = "<group>"; };
 		C3ADE259039BE56FBA5D115F /* AppleFoundationPedagogicalService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleFoundationPedagogicalService.swift; sourceTree = "<group>"; };
 		C40AB5AD5137D95F9DBD3912 /* EvaluationCriterionSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EvaluationCriterionSection.swift; sourceTree = "<group>"; };
@@ -1908,6 +1910,7 @@
 				A7BD3D32CCB30C7251F90882 /* LomloePromptAssemblyTests.swift */,
 				42844DB2AE9B7C84A319DB22 /* NotebookPhysicalTestColumnsTests.swift */,
 				34F0AFAC62CDE8B8996E9EFA /* NotebookTier1TrustTests.swift */,
+				C3640ED8679B05C3B277D0A2 /* NotebookTier2ResponsivenessTests.swift */,
 				20EE80FA20BE8E0C4C732321 /* NotebookWorkGroupImportTests.swift */,
 				659E68B250103237250CA60E /* PhysicalScaleSpreadsheetImportTests.swift */,
 				C5023668C22688C4DDA892A0 /* PhysicalTestNotebookPlacementTests.swift */,
@@ -2886,6 +2889,7 @@
 				A860DED8EC8E06B2BC7C4F13 /* LomloePromptAssemblyTests.swift in Sources */,
 				58D7CFB9EDEA2903EB9E83C8 /* NotebookPhysicalTestColumnsTests.swift in Sources */,
 				343ACE8C2795143360D30C09 /* NotebookTier1TrustTests.swift in Sources */,
+				A5ACFFDED1F49488ADDE7940 /* NotebookTier2ResponsivenessTests.swift in Sources */,
 				291FB5143C0E35F49D108703 /* NotebookWorkGroupImportTests.swift in Sources */,
 				B883628F83A41EBC7C5820B0 /* PhysicalScaleSpreadsheetImportTests.swift in Sources */,
 				F20DF5D7B898A033FC6257D5 /* PhysicalTestNotebookPlacementTests.swift in Sources */,

@@ -4,7 +4,8 @@ import MiGestorKit
 import UniformTypeIdentifiers
 
 struct MacRubricsView: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     @State private var selectedRubricId: Int64?
     @State private var selectedFilterClassId: Int64?
     @State private var selectedTeachingUnitId: Int64?
@@ -92,6 +93,17 @@ struct MacRubricsView: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) {
+            [
+                .init($0.classes),
+                .init($0.evaluationsInClass),
+                .init($0.rubricClassLinks),
+                .init($0.rubrics),
+                .init($0.rubricsUiState),
+                .init($0.showingBulkRubricEvaluation),
+                .init($0.status),
+            ]
+        }
         VStack(alignment: .leading, spacing: MacAppStyle.sectionSpacing) {
             MacPremiumModuleHeader(
                 title: "Rúbricas",

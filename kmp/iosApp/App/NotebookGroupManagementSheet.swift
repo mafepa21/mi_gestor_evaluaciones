@@ -2,7 +2,8 @@ import SwiftUI
 import MiGestorKit
 
 struct NotebookGroupManagementSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     /// SdA que se propone al crear un grupo (p. ej. al abrir desde un torneo).
     var defaultSituationId: Int64? = nil
     let onToast: (String, NotebookToastStyle) -> Void
@@ -104,6 +105,13 @@ struct NotebookGroupManagementSheet: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) {
+            [
+                .init($0.classes),
+                .init(ObjectIdentifier($0.notebookState as AnyObject)),
+                .init($0.selectedNotebookTabId),
+            ]
+        }
         NavigationStack {
             Group {
                 if boardMode {
@@ -534,7 +542,8 @@ struct NotebookGroupEditSheet: View {
 }
 
 private struct GroupMembersView: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     let group: NotebookWorkGroup
 
     @State private var searchText = ""
@@ -561,6 +570,7 @@ private struct GroupMembersView: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) { [.init(ObjectIdentifier($0.notebookState as AnyObject))] }
         let members = data?.sheet.workGroupMembers ?? []
         let currentIds = Set(members.filter { $0.groupId == group.id }.map(\.studentId))
         let groupNames = Dictionary((data?.sheet.workGroups ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })

@@ -2,7 +2,8 @@ import SwiftUI
 import AppKit
 
 struct MacSyncView: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     @ObservedObject var commandCenter: MacCommandCenterCoordinator
     @State private var diagnosticFeedback: String?
     @State private var showsAdvancedDiagnostics = false
@@ -86,6 +87,16 @@ struct MacSyncView: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) {
+            [
+                .init($0.discoveredSyncHosts),
+                .init($0.pairedSyncHost),
+                .init($0.syncDivergence),
+                .init($0.syncLastRunAt),
+                .init($0.syncPendingChanges),
+                .init($0.syncStatusMessage),
+            ]
+        }
         // HStack + Divider en vez de HSplitView: evita el NSSplitView que, anidado en el
         // NavigationSplitView raíz, dispara el bucle de "Update Constraints in Window pass"
         // de AppKit y tumba la app (mismo crash corregido en reuniones y alumnado).

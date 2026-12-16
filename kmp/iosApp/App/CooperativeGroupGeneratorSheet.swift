@@ -3,7 +3,8 @@ import MiGestorKit
 
 /// Hoja interactiva para generar agrupamientos cooperativos inteligentes on-device.
 struct CooperativeGroupGeneratorSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     let onApply: ([ImportedNotebookGroup]) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -35,6 +36,7 @@ struct CooperativeGroupGeneratorSheet: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) { [.init(ObjectIdentifier($0.notebookState as AnyObject))] }
         NavigationStack {
             ScrollView {
                 ViewThatFits(in: .horizontal) {

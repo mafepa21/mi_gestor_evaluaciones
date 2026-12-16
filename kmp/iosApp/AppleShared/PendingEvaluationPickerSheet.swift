@@ -2,7 +2,7 @@ import SwiftUI
 import MiGestorKit
 
 struct PendingEvaluationPickerSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
     let item: AgendaItem
     @Environment(\.dismiss) private var dismiss
     @State private var selectedTarget: AgendaNavigationTarget? = nil
@@ -135,13 +135,15 @@ struct PendingEvaluationPickerSheet: View {
 extension AgendaNavigationTarget: @retroactive Identifiable {}
 
 struct AgendaRubricEvaluationSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     let target: AgendaNavigationTarget
     @Environment(\.dismiss) private var dismiss
     @State private var hasOpenedTarget = false
     @State private var hasRenderedDetail = false
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) { [.init($0.rubricEvaluationState.rubricDetail != nil)] }
         RubricEvaluationView()
             .kmpBridgeEnvironment(bridge)
             #if os(macOS)

@@ -2152,7 +2152,8 @@ struct BulkLOMLOEGenerationSheet: View {
     }
 
     @Environment(\.dismiss) var dismiss
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     let classId: Int64
     let termLabel: String
     let audience: AIReportAudience
@@ -2195,6 +2196,7 @@ struct BulkLOMLOEGenerationSheet: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) { [.init($0.studentsInClass)] }
         NavigationStack {
             VStack(spacing: 0) {
                 configBar

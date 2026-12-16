@@ -1302,7 +1302,10 @@ struct MacRootView: View {
                         }
                     }
                     if plannerSection == .summary {
-                        ShareLink(item: plannerToolbarActions.shareText) {
+                        ShareLink(
+                            item: NotebookExportTextItem(makeText: plannerToolbarActions.makeShareText),
+                            preview: SharePreview("Planificación")
+                        ) {
                             Label("Compartir resumen de la semana", systemImage: "square.and.arrow.up")
                         }
                     }

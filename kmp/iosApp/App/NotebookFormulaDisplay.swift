@@ -57,15 +57,24 @@ enum NotebookFormulaDisplay {
         do {
             var parser = TokenParser(tokens: tokens)
             let value = try parser.parseExpression { token in
-                guard let sourceColumn = columnIndex.column(for: token) else { return nil }
-                return resolvedNumericValue(
+                guard let sourceColumn = columnIndex.column(for: token) else {
+                    throw NotebookFormulaError.unknownVariable(token)
+                }
+                guard let resolved = resolvedNumericValue(
                     for: sourceColumn,
                     studentId: studentId,
                     lookup: lookup,
                     gradeDrafts: gradeDrafts
-                )
+                ) else {
+                    throw NotebookFormulaError.missingValue(sourceColumn.title)
+                }
+                return resolved
             }
             return NotebookFormulaCellDisplay(text: formatResult(value), isError: false)
+        } catch NotebookFormulaError.missingValue {
+            // Igual que FormulaEvaluator en Kotlin: una celda referenciada sin nota no se
+            // sustituye por 0 ni se muestra como error de sintaxis; queda pendiente ("—").
+            return NotebookFormulaCellDisplay(text: "—", isError: false)
         } catch {
             return NotebookFormulaCellDisplay(text: error.localizedDescription, isError: true)
         }
@@ -89,13 +98,20 @@ enum NotebookFormulaDisplay {
         do {
             var parser = TokenParser(tokens: tokens)
             let value = try parser.parseExpression { token in
-                guard let sourceColumn = columnIndex.column(for: token) else { return nil }
+                guard let sourceColumn = columnIndex.column(for: token) else {
+                    throw NotebookFormulaError.unknownVariable(token)
+                }
                 let raw = sourceColumn.type == .rubric
                     ? rubricText(item.student.id, sourceColumn)
                     : numericText(item.student.id, sourceColumn.id)
-                return parseNumber(raw) ?? 0
+                guard let parsed = parseNumber(raw) else {
+                    throw NotebookFormulaError.missingValue(sourceColumn.title)
+                }
+                return rescaleNumericGrade(parsed, for: sourceColumn)
             }
             return NotebookFormulaCellDisplay(text: formatResult(value), isError: false)
+        } catch NotebookFormulaError.missingValue {
+            return NotebookFormulaCellDisplay(text: "—", isError: false)
         } catch {
             return NotebookFormulaCellDisplay(text: error.localizedDescription, isError: true)
         }
@@ -113,7 +129,8 @@ enum NotebookFormulaDisplay {
             let raw = column.type == .rubric
                 ? rubricText(item.student.id, column)
                 : numericText(item.student.id, column.id)
-            let value = parseNumber(raw) ?? 0
+            guard let parsed = parseNumber(raw) else { continue }
+            let value = rescaleNumericGrade(parsed, for: column)
             variables[column.id] = value
             variables[NotebookFormulaEvaluator.safeIdentifier(for: column.id)] = value
         }
@@ -160,16 +177,15 @@ enum NotebookFormulaDisplay {
         studentId: Int64,
         lookup: NotebookRowLookup,
         gradeDrafts: [String: String]
-    ) -> Double {
+    ) -> Double? {
         if column.type == .rubric {
             if !gradeDrafts.isEmpty {
-                if let draft = gradeDrafts["\(studentId)|\(column.id)"], !draft.isEmpty {
-                    return parseNumber(draft) ?? 0
+                if let draft = gradeDrafts["\(studentId)|\(column.id)"] {
+                    return parseNumber(draft)
                 }
                 if let evaluationId = column.evaluationId?.int64Value,
-                   let draft = gradeDrafts["\(studentId)|eval_\(evaluationId)"],
-                   !draft.isEmpty {
-                    return parseNumber(draft) ?? 0
+                   let draft = gradeDrafts["\(studentId)|eval_\(evaluationId)"] {
+                    return parseNumber(draft)
                 }
             }
             if let value = lookup.gradesByColumnId[column.id]?.value {
@@ -183,24 +199,82 @@ enum NotebookFormulaDisplay {
                     return value.doubleValue
                 }
             }
-            return 0
+            return nil
         }
 
-        if !gradeDrafts.isEmpty, let draft = gradeDrafts["\(studentId)|\(column.id)"] {
-            return parseNumber(draft) ?? 0
+        if !gradeDrafts.isEmpty {
+            if let draft = gradeDrafts["\(studentId)|\(column.id)"] {
+                return parseNumber(draft).map { rescaleNumericGrade($0, for: column) }
+            }
+            if let evaluationId = column.evaluationId?.int64Value,
+               let draft = gradeDrafts["\(studentId)|eval_\(evaluationId)"] {
+                return parseNumber(draft).map { rescaleNumericGrade($0, for: column) }
+            }
         }
         if let value = lookup.gradesByColumnId[column.id]?.value {
-            return value.doubleValue
+            return rescaleNumericGrade(value.doubleValue, for: column)
+        }
+        if let evaluationId = column.evaluationId?.int64Value {
+            if let value = lookup.cellsByEvaluationId[evaluationId]?.value {
+                return rescaleNumericGrade(value.doubleValue, for: column)
+            }
+            if let value = lookup.gradesByEvaluationId[evaluationId]?.value {
+                return rescaleNumericGrade(value.doubleValue, for: column)
+            }
         }
         if column.id.hasPrefix("eval_"), let evalId = Int64(column.id.dropFirst(5)) {
             if let value = lookup.gradesByEvaluationId[evalId]?.value {
-                return value.doubleValue
+                return rescaleNumericGrade(value.doubleValue, for: column)
             }
             if let value = lookup.cellsByEvaluationId[evalId]?.value {
-                return value.doubleValue
+                return rescaleNumericGrade(value.doubleValue, for: column)
             }
         }
-        return 0
+        if let persistedCell = lookup.cellsByColumnId[column.id] {
+            if column.type == .check, let boolVal = persistedCell.boolValue?.boolValue {
+                return boolVal ? 10.0 : 0.0
+            }
+            if column.type == .ordinal, let ordinal = persistedCell.ordinalValue {
+                return ordinalScore(ordinal)
+            }
+            if column.inputKind.isStructuredInstrument,
+               let display = persistedCell.displayValue,
+               let parsed = parseNumber(display) {
+                return rescaleNumericGrade(parsed, for: column)
+            }
+        }
+        return nil
+    }
+
+    private static func rescaleNumericGrade(_ rawValue: Double, for column: NotebookColumnDefinition) -> Double {
+        guard column.type == .numeric || column.inputKind.isStructuredInstrument else {
+            return rawValue
+        }
+        if column.scaleKind == .fourLevel {
+            let clamped = min(max(rawValue, 1.0), 4.0)
+            return (clamped - 1.0) / 3.0 * 10.0
+        }
+        if column.scaleKind == .custom
+            && column.inputKind.isStructuredInstrument
+            && column.inputKind != .structuredChecklist
+            && rawValue >= 1.0 && rawValue <= 4.0 {
+            let clamped = min(max(rawValue, 1.0), 4.0)
+            return (clamped - 1.0) / 3.0 * 10.0
+        }
+        return rawValue
+    }
+
+    private static func ordinalScore(_ raw: String) -> Double? {
+        let normalized = raw
+            .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        switch normalized {
+        case "excelente": return 10.0
+        case "bien": return 7.5
+        case "en proceso", "en progreso", "parcial": return 5.0
+        case "no logrado": return 2.5
+        default: return nil
+        }
     }
 
     private static func sheetColumnIndex(for sheet: NotebookSheet) -> SheetColumnIndex {
@@ -264,7 +338,7 @@ enum NotebookFormulaDisplay {
                 } else {
                     tokens.append(String(character))
                 }
-            } else if "+-*/();<>".contains(character) {
+            } else if "+-*/();<>!=".contains(character) {
                 flush()
                 let nextIndex = input.index(after: index)
                 if nextIndex < input.endIndex {
@@ -277,6 +351,18 @@ enum NotebookFormulaDisplay {
                     }
                 } else {
                     tokens.append(String(character))
+                }
+            } else if character == "," {
+                let nextIndex = input.index(after: index)
+                let isDecimalComma = !current.isEmpty
+                    && current.allSatisfy(\.isNumber)
+                    && nextIndex < input.endIndex
+                    && input[nextIndex].isNumber
+                if isDecimalComma {
+                    current.append(".")
+                } else {
+                    flush()
+                    tokens.append(";")
                 }
             } else {
                 current.append(character)
@@ -291,7 +377,7 @@ enum NotebookFormulaDisplay {
         let tokens: [String]
         var position = 0
 
-        mutating func parseExpression(resolveVariable: (String) -> Double?) throws -> Double {
+        mutating func parseExpression(resolveVariable: (String) throws -> Double) throws -> Double {
             let result = try parseComparison(resolveVariable: resolveVariable)
             if !isAtEnd {
                 throw NotebookFormulaError.unexpectedToken(peek)
@@ -299,9 +385,9 @@ enum NotebookFormulaDisplay {
             return result
         }
 
-        private mutating func parseComparison(resolveVariable: (String) -> Double?) throws -> Double {
+        private mutating func parseComparison(resolveVariable: (String) throws -> Double) throws -> Double {
             var left = try parseAddSub(resolveVariable: resolveVariable)
-            while match("<", ">", "<=", ">=", "==", "!=", "<>") {
+            while match("<", ">", "<=", ">=", "==", "=", "!=", "<>") {
                 let op = previous
                 let right = try parseAddSub(resolveVariable: resolveVariable)
                 switch op {
@@ -309,7 +395,7 @@ enum NotebookFormulaDisplay {
                 case ">": left = left > right ? 1 : 0
                 case "<=": left = left <= right ? 1 : 0
                 case ">=": left = left >= right ? 1 : 0
-                case "==": left = left == right ? 1 : 0
+                case "==", "=": left = left == right ? 1 : 0
                 case "!=", "<>": left = left != right ? 1 : 0
                 default: throw NotebookFormulaError.unexpectedToken(op)
                 }
@@ -317,7 +403,7 @@ enum NotebookFormulaDisplay {
             return left
         }
 
-        private mutating func parseAddSub(resolveVariable: (String) -> Double?) throws -> Double {
+        private mutating func parseAddSub(resolveVariable: (String) throws -> Double) throws -> Double {
             var left = try parseMulDiv(resolveVariable: resolveVariable)
             while match("+", "-") {
                 let op = previous
@@ -327,7 +413,7 @@ enum NotebookFormulaDisplay {
             return left
         }
 
-        private mutating func parseMulDiv(resolveVariable: (String) -> Double?) throws -> Double {
+        private mutating func parseMulDiv(resolveVariable: (String) throws -> Double) throws -> Double {
             var left = try parseUnary(resolveVariable: resolveVariable)
             while match("*", "/") {
                 let op = previous
@@ -342,12 +428,12 @@ enum NotebookFormulaDisplay {
             return left
         }
 
-        private mutating func parseUnary(resolveVariable: (String) -> Double?) throws -> Double {
+        private mutating func parseUnary(resolveVariable: (String) throws -> Double) throws -> Double {
             if match("-") { return try -parseUnary(resolveVariable: resolveVariable) }
             return try parsePrimary(resolveVariable: resolveVariable)
         }
 
-        private mutating func parsePrimary(resolveVariable: (String) -> Double?) throws -> Double {
+        private mutating func parsePrimary(resolveVariable: (String) throws -> Double) throws -> Double {
             if match("(") {
                 let value = try parseComparison(resolveVariable: resolveVariable)
                 guard match(")") else { throw NotebookFormulaError.unbalancedParentheses }
@@ -371,10 +457,7 @@ enum NotebookFormulaDisplay {
                 guard match(")") else { throw NotebookFormulaError.unbalancedParentheses }
                 return try evaluateFunction(token, args: args)
             }
-            if let value = resolveVariable(token) {
-                return value
-            }
-            throw NotebookFormulaError.unknownVariable(token)
+            return try resolveVariable(token)
         }
 
         private func evaluateFunction(_ rawName: String, args: [Double]) throws -> Double {

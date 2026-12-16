@@ -28,7 +28,7 @@ struct NotebookHiddenColumnsSheet: View {
                         } header: {
                             Text("\(hiddenColumns.count) columna(s) oculta(s)")
                         } footer: {
-                            Text("Mostrar una columna la devuelve a la rejilla del cuaderno sin cambiar sus datos.")
+                            Text("Las columnas ocultas siguen contando en la media si tienen peso. Mostrar una columna la devuelve a la rejilla del cuaderno sin cambiar sus datos.")
                         }
                     }
                     #if os(iOS)

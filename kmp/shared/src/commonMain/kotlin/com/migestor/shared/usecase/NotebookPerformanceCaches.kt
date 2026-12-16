@@ -147,13 +147,13 @@ class AverageCache(
     )
 
     private fun prepareColumns(columns: List<NotebookColumnDefinition>): PreparedAverageColumns {
-        val visibleColumns = columns.filter { it.visibility == NotebookColumnVisibility.VISIBLE && !it.isHidden }
+        val evaluableColumns = columns.filter { it.visibility != NotebookColumnVisibility.ARCHIVED }
         val includedColumnIdsHash = stableHashForAverage(
-            visibleColumns.map { column ->
+            evaluableColumns.map { column ->
                 "${column.id}:${column.title}:${column.weight}:${column.countsTowardAverage}:${column.visibility.name}:${column.isHidden}:${column.emptyCellPolicy.name}:${column.type.name}:${column.inputKind.name}:${column.scaleKind.name}:${column.formula}:${column.rubricId}"
             }
         )
-        val countingColumns = visibleColumns.filter { it.countsTowardAverage() }
+        val countingColumns = evaluableColumns.filter { it.countsTowardAverage() }
         return PreparedAverageColumns(
             includedColumnIdsHash = includedColumnIdsHash,
             countingColumns = countingColumns,

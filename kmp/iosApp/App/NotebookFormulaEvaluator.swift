@@ -1,10 +1,11 @@
 import Foundation
 
-enum NotebookFormulaError: LocalizedError {
+enum NotebookFormulaError: LocalizedError, Equatable {
     case incompleteExpression
     case unexpectedToken(String)
     case unbalancedParentheses
     case unknownVariable(String)
+    case missingValue(String)
     case unknownFunction(String)
     case invalidArguments(String)
     case divisionByZero
@@ -19,6 +20,8 @@ enum NotebookFormulaError: LocalizedError {
             return "Paréntesis desbalanceados"
         case .unknownVariable(let name):
             return "Columna no encontrada: \(name)"
+        case .missingValue(let name):
+            return "Sin nota en \(name)"
         case .unknownFunction(let name):
             return "Función no soportada: \(name)"
         case .invalidArguments(let message):
@@ -78,7 +81,7 @@ enum NotebookFormulaEvaluator {
                 } else {
                     tokens.append(String(character))
                 }
-            } else if "+-*/();<>".contains(character) {
+            } else if "+-*/();<>!=".contains(character) {
                 flush()
                 let nextIndex = input.index(after: index)
                 if nextIndex < input.endIndex {
@@ -91,6 +94,20 @@ enum NotebookFormulaEvaluator {
                     }
                 } else {
                     tokens.append(String(character))
+                }
+            } else if character == "," {
+                // Coincide con FormulaEvaluator.kt: ',' es decimal solo entre dígitos puros ("1,5");
+                // en cualquier otro caso separa argumentos (p. ej. "PROMEDIO([a],[b])").
+                let nextIndex = input.index(after: index)
+                let isDecimalComma = !current.isEmpty
+                    && current.allSatisfy(\.isNumber)
+                    && nextIndex < input.endIndex
+                    && input[nextIndex].isNumber
+                if isDecimalComma {
+                    current.append(".")
+                } else {
+                    flush()
+                    tokens.append(";")
                 }
             } else {
                 current.append(character)
@@ -116,7 +133,7 @@ enum NotebookFormulaEvaluator {
 
         private mutating func parseComparison() throws -> Double {
             var left = try parseAddSub()
-            while match("<", ">", "<=", ">=", "==", "!=", "<>") {
+            while match("<", ">", "<=", ">=", "==", "=", "!=", "<>") {
                 let op = previous
                 let right = try parseAddSub()
                 switch op {
@@ -124,7 +141,7 @@ enum NotebookFormulaEvaluator {
                 case ">": left = left > right ? 1 : 0
                 case "<=": left = left <= right ? 1 : 0
                 case ">=": left = left >= right ? 1 : 0
-                case "==": left = left == right ? 1 : 0
+                case "==", "=": left = left == right ? 1 : 0
                 case "!=", "<>": left = left != right ? 1 : 0
                 default: throw NotebookFormulaError.unexpectedToken(op)
                 }

@@ -181,7 +181,7 @@ private struct ColumnBlueprintCard: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 12) {
                 Image(systemName: blueprint.icon)
-                    .font(.system(size: 16, weight: .bold))
+                    .notebookFont(size: 16, weight: .bold)
                     .foregroundStyle(tint)
                     .frame(width: 32, height: 32)
                     .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -234,7 +234,7 @@ private struct NotebookConfigurationOptionCard: View {
                     Spacer(minLength: 0)
                     if isSelected {
                         Image(systemName: "checkmark.circle.fill")
-                            .font(.system(size: 16, weight: .bold))
+                            .notebookFont(size: 16, weight: .bold)
                             .foregroundStyle(contrastingTextColor(for: tint))
                             .accessibilityHidden(true)
                     }
@@ -277,7 +277,7 @@ private struct NotebookSummaryPreviewCard: View {
                             .frame(width: 52, height: 52)
 
                         Image(systemName: "apple.intelligence")
-                            .font(.system(size: 24, weight: .bold))
+                            .notebookFont(size: 24, weight: .bold)
                             .foregroundStyle(tint)
                             .accessibilityLabel("Síntesis individual")
                     }
@@ -339,7 +339,7 @@ private struct NotebookChecklistPreviewCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 12) {
                     Image(systemName: "checkmark.square.fill")
-                        .font(.system(size: 20, weight: .bold))
+                        .notebookFont(size: 20, weight: .bold)
                         .foregroundStyle(tint)
                         .frame(width: 36, height: 36)
                         .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -365,7 +365,7 @@ private struct NotebookChecklistPreviewCard: View {
     private func checklistSampleCell(title: String, isChecked: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: isChecked ? "checkmark.circle.fill" : "circle")
-                .font(.system(size: 16, weight: .semibold))
+                .notebookFont(size: 16, weight: .semibold)
                 .foregroundStyle(isChecked ? tint : .secondary)
                 .accessibilityHidden(true)
             Text(title)
@@ -395,6 +395,7 @@ struct AddColumnSheet: View {
     var onCreatedColumn: ((String) -> Void)? = nil
     var onCreatedSummaryColumn: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("notebook.addColumn.lastBlueprintId") private var lastBlueprintId: String = "written_test"
     @FocusState private var isNameFocused: Bool
 
@@ -486,22 +487,23 @@ struct AddColumnSheet: View {
             // Sin NavigationStack: no hay NavigationLink en esta hoja, solo se
             // usaba para la nav bar con el título, que ahora vive en `sheetHeader`
             // (evitaba una cabecera doble en iPad: nav bar + header propio).
+            let contentWidth = max(0, geometry.size.width - 48)
+            let usesCatalog = Self.usesCatalogLayout(for: contentWidth)
             VStack(alignment: .leading, spacing: 0) {
                 sheetHeader
 
                 Divider()
 
                 ScrollView {
-                    let contentWidth = max(0, geometry.size.width - 48)
-                    contentLayout(for: contentWidth)
+                    contentLayout(for: contentWidth, usesCatalogLayout: usesCatalog)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(24)
                 }
-                .animation(.spring(duration: 0.25), value: selectedBlueprintId)
+                .animation(reduceMotion ? nil : .spring(duration: 0.25), value: selectedBlueprintId)
 
                 Divider()
 
-                footerActions
+                footerActions(usesCatalogLayout: usesCatalog)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 16)
             }
@@ -587,25 +589,29 @@ struct AddColumnSheet: View {
         #endif
     }
 
-    @ViewBuilder
-    private func contentLayout(for availableWidth: CGFloat) -> some View {
+    static func usesCatalogLayout(for availableWidth: CGFloat) -> Bool {
         #if os(macOS)
         // La hoja de Mac tiene una composición de catálogo propia. No debe
         // depender de que la ventana alcance el umbral usado por iPad: en
         // ventanas Mac medianas ese fallback mostraba el stepper compacto y
         // dejaba fuera de pantalla el primer paso.
-        let usesCatalogLayout = true
+        return true
         #else
-        let usesCatalogLayout = availableWidth >= 1_100
+        // En iPad (hojas >= 640 pt) mostrar Tipo y Nombre a la vez evita el
+        // paso intermedio «Nombre >» y permite crear una nota rápida en 1 paso.
+        return availableWidth >= 640
         #endif
+    }
 
+    @ViewBuilder
+    private func contentLayout(for availableWidth: CGFloat, usesCatalogLayout: Bool) -> some View {
         if usesCatalogLayout {
             HStack(alignment: .top, spacing: 24) {
                 VStack(alignment: .leading, spacing: 24) {
                     NotebookSectionLabel(text: "01 · Tipo de columna")
                     blueprintSection
                 }
-                .frame(width: min(360, availableWidth * 0.34), alignment: .topLeading)
+                .frame(width: min(320, max(240, availableWidth * 0.36)), alignment: .topLeading)
 
                 VStack(alignment: .leading, spacing: 24) {
                     NotebookSectionLabel(text: "02 · Nombre")
@@ -638,8 +644,11 @@ struct AddColumnSheet: View {
             ForEach(CompactColumnStep.allCases) { step in
                 Button {
                     guard step == .type || selectedBlueprint != nil else { return }
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.75)) {
+                    withAnimation(reduceMotion ? nil : .spring(response: 0.35, dampingFraction: 0.75)) {
                         compactColumnStep = step
+                    }
+                    if step == .identity {
+                        isNameFocused = true
                     }
                 } label: {
                     VStack(alignment: .leading, spacing: 4) {
@@ -778,7 +787,7 @@ struct AddColumnSheet: View {
     private func externalDestinationCard(title: String, subtitle: String, icon: String, tint: Color) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
-                .font(.system(size: 18, weight: .bold))
+                .notebookFont(size: 18, weight: .bold)
                 .foregroundStyle(tint)
                 .frame(width: 32, height: 32)
                 .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1100,7 +1109,7 @@ struct AddColumnSheet: View {
         } label: {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: selectedRubricId == rubric.rubric.id ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 16, weight: .bold))
+                    .notebookFont(size: 16, weight: .bold)
                     .foregroundStyle(selectedRubricId == rubric.rubric.id ? tintForSelectedBlueprint : .secondary)
                     .accessibilityHidden(true)
 
@@ -1134,13 +1143,13 @@ struct AddColumnSheet: View {
         .buttonStyle(.plain)
     }
 
-    private var footerActions: some View {
+    private func footerActions(usesCatalogLayout: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             footerStatus
 
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                footerButtons
+                footerButtons(usesCatalogLayout: usesCatalogLayout)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -1174,7 +1183,7 @@ struct AddColumnSheet: View {
     }
 
     @ViewBuilder
-    private var footerButtons: some View {
+    private func footerButtons(usesCatalogLayout: Bool) -> some View {
         #if os(macOS)
         // En iPad el cierre lo da el botón de IOSSheetHeader; duplicar un
         // "Cancelar" aquí solo añadiría una segunda forma de hacer lo mismo.
@@ -1189,9 +1198,10 @@ struct AddColumnSheet: View {
         .keyboardShortcut(.defaultAction)
         .disabled(!canSave || isSavingColumn)
         #else
-        if compactColumnStep == .type {
+        if !usesCatalogLayout && compactColumnStep == .type {
             Button {
                 compactColumnStep = .identity
+                isNameFocused = true
             } label: {
                 Label("Nombre", systemImage: "chevron.right")
             }
@@ -1202,6 +1212,7 @@ struct AddColumnSheet: View {
                 Label(isSavingColumn ? "Creando..." : primaryActionTitle, systemImage: "plus.circle.fill")
             }
             .notebookSheetProminentButtonStyle()
+            .keyboardShortcut(.defaultAction)
             .disabled(!canSave || isSavingColumn)
         }
         #endif
@@ -1345,7 +1356,7 @@ struct AddColumnSheet: View {
         let state = formulaValidationState
         return HStack(alignment: .top, spacing: 10) {
             Image(systemName: formulaValidationIcon(for: state))
-                .font(.system(size: 15, weight: .bold))
+                .notebookFont(size: 15, weight: .bold)
                 .foregroundStyle(formulaValidationTint(for: state))
                 .accessibilityHidden(true)
             Text(formulaValidationMessage(for: state))

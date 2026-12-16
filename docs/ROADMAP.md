@@ -168,7 +168,7 @@ Prioridad: futura, con base documental inicial creada.
 - Probar la primera candidata `v0.3.0-alpha.1` con PR de release, tag anotado y GitHub Release.
 - Crear guia de arquitectura KMP + Apple actualizada.
 - Completar due diligence con revision legal, licencias transitivas y evidencias de release.
-- Revisar si la app Flutter original queda como legado, referencia o target activo.
+- Retirada la app Flutter original de la raíz del repositorio (`chore/remove-legacy-flutter`); el producto activo vive íntegramente en `kmp/`.
 - Convertir el borrador de privacidad y datos personales en documentos publicables revisados.
 - Revisar limpieza de ramas remotas historicas cuando no haya PRs abiertos dependientes.
 - Migrar PhysicalTests de forma gradual hacia mediciones genéricas después del piloto `READING_FLUENCY`, sin tocar tablas físicas hasta necesitar persistencia compartida.

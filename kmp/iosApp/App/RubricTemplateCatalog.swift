@@ -568,10 +568,10 @@ enum RubricTemplateCatalog {
                     name: "🏁 Rally Execution: Transitions & Penalties (2.1 · 3.3)",
                     weight: 15.0 / 90.0,
                     levels: [
-                        RubricTemplateLevel(id: "c5_l1", order: 1, name: "Level 1 (Beginning)", points: 1, description: "Three or more penalties, chaotic transitions and blame after mistakes."),
-                        RubricTemplateLevel(id: "c5_l2", order: 2, name: "Level 2 (Developing)", points: 2, description: "Two penalties and slow transitions; the team waits to restart."),
-                        RubricTemplateLevel(id: "c5_l3", order: 3, name: "Level 3 (Proficient)", points: 3, description: "One penalty at most, quick transitions and the penalty done together with positive language."),
-                        RubricTemplateLevel(id: "c5_l4", order: 4, name: "Level 4 (Advanced)", points: 4, description: "No penalties, transitions planned in advance and constant encouragement under the clock.")
+                        RubricTemplateLevel(id: "c5_l1", order: 1, name: "Level 1 (Beginning)", points: 1, description: "Three or more penalties (+30 s or more), chaotic transitions and blame after mistakes."),
+                        RubricTemplateLevel(id: "c5_l2", order: 2, name: "Level 2 (Developing)", points: 2, description: "Two penalties (+20 s) and slow transitions; the team hesitates or loses focus after faults."),
+                        RubricTemplateLevel(id: "c5_l3", order: 3, name: "Level 3 (Proficient)", points: 3, description: "One penalty at most (+10 s), quick transitions and calm recovery with positive language."),
+                        RubricTemplateLevel(id: "c5_l4", order: 4, name: "Level 4 (Advanced)", points: 4, description: "No penalties (0 s), transitions planned in advance and constant encouragement under the clock.")
                     ],
                     visualKey: "coop.rally_execution"
                 ),

@@ -388,7 +388,8 @@ private struct NotebookChecklistPreviewCard: View {
 }
 
 struct AddColumnSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     var initialCategoryId: String? = nil
     var startsCreatingCategory: Bool = false
     var onCreatedColumn: ((String) -> Void)? = nil
@@ -473,6 +474,14 @@ struct AddColumnSheet: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) {
+            [
+                .init(ObjectIdentifier($0.notebookState as AnyObject)),
+                .init($0.rubricClassLinks),
+                .init($0.rubrics),
+                .init($0.selectedNotebookTabId),
+            ]
+        }
         GeometryReader { geometry in
             // Sin NavigationStack: no hay NavigationLink en esta hoja, solo se
             // usaba para la nav bar con el título, que ahora vive en `sheetHeader`

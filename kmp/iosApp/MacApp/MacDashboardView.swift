@@ -617,7 +617,8 @@ private enum DashboardSheet: Identifiable, Hashable {
 }
 
 private struct QuickEvaluationSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     let initialClassId: Int64?
     let onCancel: () -> Void
     let onOpenNotebook: (Int64?) -> Void
@@ -643,6 +644,13 @@ private struct QuickEvaluationSheet: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) {
+            [
+                .init($0.classes),
+                .init($0.rubricClassLinks),
+                .init($0.rubrics),
+            ]
+        }
         VStack(spacing: 0) {
             header
             Divider()

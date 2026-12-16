@@ -84,7 +84,8 @@ struct CaptureCourtVoiceIntent: AppIntent {
 // MARK: - Hoja Principal "Voz de Pista" (Jobs Design Philosophy: 8pt grid, simplicidad radical)
 
 struct CourtVoiceCaptureSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     let initialClassId: Int64?
     var initialTranscript: String = ""
     @Environment(\.dismiss) private var dismiss
@@ -213,6 +214,14 @@ struct CourtVoiceCaptureSheet: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) {
+            [
+                .init($0.classes),
+                .init($0.selectedNotebookTabId),
+                .init($0.selectedStudentsClassId),
+                .init($0.status),
+            ]
+        }
         NavigationStack {
             sessionLayout
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { layoutWidth = $0 }

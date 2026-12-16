@@ -3,7 +3,8 @@ import MiGestorKit
 
 struct TeacherRadarDetailView: View {
     @Environment(\.colorScheme) private var colorScheme
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     @Binding var selectedClassId: Int64?
     @Binding var selectedStudentId: Int64?
     let onOpenModule: (AppWorkspaceModule, Int64?, Int64?) -> Void
@@ -15,6 +16,12 @@ struct TeacherRadarDetailView: View {
     private let contextualAIService = AppleFoundationContextualAIService()
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) {
+            [
+                .init($0.classes),
+                .init(ObjectIdentifier($0.notebookState as AnyObject)),
+            ]
+        }
         Group {
             if let data = bridge.notebookState as? NotebookUiStateData {
                 let snapshot = TeacherRadarBuilder.build(data: data, className: activeClassName(data.sheet.classId))

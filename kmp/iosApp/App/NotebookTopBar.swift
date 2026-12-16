@@ -119,7 +119,8 @@ struct NotebookPill: View {
 }
 
 struct NotebookSummaryGenerationSheet: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     var initialTargetColumnId: String? = nil
     let onComplete: (String, NotebookToastStyle) -> Void
 
@@ -151,6 +152,7 @@ struct NotebookSummaryGenerationSheet: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) { [.init(ObjectIdentifier($0.notebookState as AnyObject))] }
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {

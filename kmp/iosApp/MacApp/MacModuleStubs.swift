@@ -20,7 +20,8 @@ struct MacReportsView: View {
         var id: String { rawValue }
     }
 
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     @Binding var selectedClassId: Int64?
     @Binding var selectedStudentId: Int64?
     @State private var selectedReportKind: KmpBridge.ReportKind = .groupOverview
@@ -126,6 +127,14 @@ struct MacReportsView: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) {
+            [
+                .init($0.allStudents),
+                .init($0.classes),
+                .init($0.selectedStudentsClassId),
+                .init($0.studentsInClass),
+            ]
+        }
         GeometryReader { proxy in
             reportsLayout(isCompact: proxy.size.width < 1_200)
         }

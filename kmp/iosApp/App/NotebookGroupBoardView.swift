@@ -326,7 +326,8 @@ struct GroupBoardGridLayout: Equatable {
 }
 
 struct NotebookGroupBoardView: View {
-    @ObservedObject var bridge: KmpBridge
+    let bridge: KmpBridge
+    @StateObject private var bridgeWatch = KmpBridgeWatch()
     @ObservedObject var draft: WorkGroupBoardDraft
     let groups: [NotebookWorkGroup]
     let classSituations: [LearningSituation]
@@ -381,6 +382,12 @@ struct NotebookGroupBoardView: View {
     }
 
     var body: some View {
+        let _ = bridgeWatch.bridge(bridge) {
+            [
+                .init(ObjectIdentifier($0.notebookState as AnyObject)),
+                .init($0.selectedNotebookTabId),
+            ]
+        }
         let grouped = draft.studentsByGroup(from: students)
         VStack(spacing: 8) {
             ViewThatFits(in: .horizontal) {

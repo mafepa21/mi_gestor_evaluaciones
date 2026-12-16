@@ -125,7 +125,7 @@ struct NotebookCellStampPickerPopover: View {
                     .fill(EvaluationDesign.accent.opacity(0.14))
                     .frame(width: 40, height: 40)
                 Text(studentInitials)
-                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .notebookFont(size: 14, weight: .bold, design: .rounded)
                     .foregroundStyle(EvaluationDesign.accent)
             }
 
@@ -185,9 +185,9 @@ struct NotebookCellStampPickerPopover: View {
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: category.systemIcon)
-                                .font(.system(size: 11, weight: .semibold))
+                                .notebookFont(size: 11, weight: .semibold)
                             Text(category.title)
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .notebookFont(size: 12, weight: .semibold, design: .rounded)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -237,13 +237,13 @@ struct NotebookCellStampPickerPopover: View {
                                 )
 
                             Image(systemName: stamp.symbol)
-                                .font(.system(size: 20, weight: .semibold))
+                                .notebookFont(size: 20, weight: .semibold)
                                 .foregroundStyle(stamp.tintColor)
                                 .frame(width: 44, height: 44)
 
                             if isSelected {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 14, weight: .bold))
+                                    .notebookFont(size: 14, weight: .bold)
                                     .foregroundStyle(Color.accentColor)
                                     .background(Circle().fill(Color.white))
                                     .offset(x: 4, y: -4)
@@ -251,13 +251,13 @@ struct NotebookCellStampPickerPopover: View {
                         }
 
                         Text(stamp.title)
-                            .font(.system(size: 11, weight: isSelected ? .bold : .medium))
+                            .notebookFont(size: 11, weight: isSelected ? .bold : .medium)
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)
 
                         Text(stamp.meaningDescription)
-                            .font(.system(size: 9))
+                            .notebookFont(size: 9)
                             .foregroundStyle(.secondary)
                             .lineLimit(2)
                             .multilineTextAlignment(.center)
@@ -331,7 +331,7 @@ struct NotebookCellStampPickerPopover: View {
                             Image(systemName: "trash")
                             Text("Quitar sello")
                         }
-                        .font(.system(size: 13, weight: .medium))
+                        .notebookFont(size: 13, weight: .medium)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .frame(minHeight: 44)
@@ -349,7 +349,7 @@ struct NotebookCellStampPickerPopover: View {
                     onClose()
                 } label: {
                     Text("Guardar")
-                        .font(.system(size: 13, weight: .bold))
+                        .notebookFont(size: 13, weight: .bold)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .frame(minHeight: 44)
@@ -365,9 +365,9 @@ struct NotebookCellStampPickerPopover: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.down.circle.fill")
-                            .font(.system(size: 14, weight: .semibold))
+                            .notebookFont(size: 14, weight: .semibold)
                         Text("Guardar y siguiente alumno (↓)")
-                            .font(.system(size: 13, weight: .semibold))
+                            .notebookFont(size: 13, weight: .semibold)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)

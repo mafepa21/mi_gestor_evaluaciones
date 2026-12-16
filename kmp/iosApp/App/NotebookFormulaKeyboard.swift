@@ -14,11 +14,11 @@ struct NotebookFormulaKeyboard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text("fx")
-                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .notebookFont(size: 13, weight: .bold, design: .monospaced)
                     .foregroundStyle(.secondary)
 
                 TextField("=[columna]+[columna]", text: $formula)
-                    .font(.system(size: 13, design: .monospaced))
+                    .notebookFont(size: 13, design: .monospaced)
                     .textFieldStyle(RoundedBorderTextFieldStyle())
             }
             .padding(10)
@@ -131,7 +131,7 @@ struct NotebookNumericCellKeyboard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(value.isEmpty ? "—" : value)
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .notebookFont(size: 22, weight: .bold, design: .rounded)
                     .monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
@@ -177,11 +177,11 @@ struct NotebookNumericCellKeyboard: View {
                             } label: {
                                 if key == "delete.left" {
                                     Image(systemName: key)
-                                        .font(.system(size: 16, weight: .bold))
+                                        .notebookFont(size: 16, weight: .bold)
                                         .frame(maxWidth: .infinity, minHeight: 36)
                                 } else {
                                     Text(key)
-                                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                                        .notebookFont(size: 17, weight: .bold, design: .rounded)
                                         .frame(maxWidth: .infinity, minHeight: 36)
                                 }
                             }
@@ -277,7 +277,7 @@ struct NotebookTimeCellKeyboard: View {
         VStack(alignment: .leading, spacing: 12) {
             TimelineView(.periodic(from: .now, by: 0.05)) { context in
                 Text(formattedTime(centiseconds: liveCentiseconds(at: context.date)))
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .notebookFont(size: 22, weight: .bold, design: .rounded)
                     .monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(12)
@@ -422,7 +422,7 @@ struct NotebookDistanceCellKeyboard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text(value.isEmpty ? "0" : value)
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .notebookFont(size: 22, weight: .bold, design: .rounded)
                     .monospacedDigit()
                 Spacer()
                 Text(unitLabel)
@@ -448,11 +448,11 @@ struct NotebookDistanceCellKeyboard: View {
                             } label: {
                                 if key == "delete.left" {
                                     Image(systemName: key)
-                                        .font(.system(size: 16, weight: .bold))
+                                        .notebookFont(size: 16, weight: .bold)
                                         .frame(maxWidth: .infinity, minHeight: 36)
                                 } else {
                                     Text(key)
-                                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                                        .notebookFont(size: 17, weight: .bold, design: .rounded)
                                         .frame(maxWidth: .infinity, minHeight: 36)
                                 }
                             }
@@ -515,7 +515,7 @@ struct NotebookRepetitionCellKeyboard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(value.isEmpty ? "0" : value)
-                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .notebookFont(size: 22, weight: .bold, design: .rounded)
                 .monospacedDigit()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(12)
@@ -537,11 +537,11 @@ struct NotebookRepetitionCellKeyboard: View {
                             } label: {
                                 if key == "delete.left" {
                                     Image(systemName: key)
-                                        .font(.system(size: 16, weight: .bold))
+                                        .notebookFont(size: 16, weight: .bold)
                                         .frame(maxWidth: .infinity, minHeight: 36)
                                 } else {
                                     Text(key.isEmpty ? " " : key)
-                                        .font(.system(size: 17, weight: .bold, design: .rounded))
+                                        .notebookFont(size: 17, weight: .bold, design: .rounded)
                                         .frame(maxWidth: .infinity, minHeight: 36)
                                 }
                             }

@@ -370,7 +370,7 @@ extension NotebookModuleView {
         }
         AppleInteractionFeedback.play(.success)
         if let first = entry.changes.first {
-            withAnimation(uiFeatureFlags.animation(.spring(response: 0.18, dampingFraction: 0.9))) {
+            withAnimation(reduceMotion ? nil : uiFeatureFlags.animation(.spring(response: 0.18, dampingFraction: 0.9))) {
                 inspectorSelection = NotebookInspectorSelection(studentId: first.studentId, columnId: first.column.id)
                 focusedCellId = nil
                 activeChoiceCellId = nil

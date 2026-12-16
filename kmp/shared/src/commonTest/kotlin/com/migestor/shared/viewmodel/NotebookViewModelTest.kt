@@ -1526,6 +1526,145 @@ class NotebookViewModelTest {
                 dataAfter.numericDrafts[student.id to "calc_col"],
                 "El draft calculado debe vaciarse, no quedarse con el valor caduco (10.0)"
             )
+            assertEquals(
+                null,
+                dataAfter.sheet.rows.first().weightedAverage,
+                "La media tampoco debe conservar la nota persistida caduca de la columna calculada"
+            )
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `live edit and clear on source column updates calculated column and weighted average`() = runTest {
+        val classId = 1L
+        val student = Student(id = 1L, firstName = "Ana", lastName = "Lopez")
+        val colA = NotebookColumnDefinition(
+            id = "col_a",
+            title = "Parte A",
+            type = NotebookColumnType.NUMERIC,
+            countsTowardAverage = false,
+        )
+        val colB = NotebookColumnDefinition(
+            id = "col_b",
+            title = "Parte B",
+            type = NotebookColumnType.NUMERIC,
+            countsTowardAverage = false,
+        )
+        val calcCol = NotebookColumnDefinition(
+            id = "calc_final",
+            title = "Final",
+            type = NotebookColumnType.CALCULATED,
+            formula = "([col_a] + [col_b]) / 2",
+            weight = 1.0,
+            countsTowardAverage = true,
+        )
+        val snapshot = NotebookSheet(
+            classId = classId,
+            tabs = emptyList(),
+            columns = listOf(colA, colB, calcCol),
+            rows = listOf(
+                NotebookRow(
+                    student = student,
+                    cells = emptyList(),
+                    weightedAverage = null,
+                    persistedGrades = listOf(
+                        Grade(id = 1L, classId = classId, studentId = student.id, columnId = "col_a", evaluationId = null, value = 8.0),
+                        Grade(id = 2L, classId = classId, studentId = student.id, columnId = "col_b", evaluationId = null, value = 6.0),
+                    ),
+                )
+            ),
+        )
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val viewModel = createViewModel(FakeNotebookRepository(snapshot), scope = scope)
+        try {
+            viewModel.selectClass(classId)
+            advanceUntilIdle()
+
+            val initial = viewModel.state.value as NotebookUiState.Data
+            assertEquals("7.0", initial.numericDrafts[student.id to "calc_final"])
+            assertEquals(7.0, initial.sheet.rows.first().weightedAverage)
+
+            viewModel.updateDraft(student.id, "col_b", NotebookColumnType.NUMERIC, "10")
+            val afterEdit = viewModel.state.value as NotebookUiState.Data
+            assertEquals("9.0", afterEdit.numericDrafts[student.id to "calc_final"])
+            assertEquals(9.0, afterEdit.sheet.rows.first().weightedAverage)
+
+            viewModel.updateDraft(student.id, "col_b", NotebookColumnType.NUMERIC, "")
+            val afterClear = viewModel.state.value as NotebookUiState.Data
+            assertEquals(null, afterClear.numericDrafts[student.id to "calc_final"])
+            assertEquals(null, afterClear.sheet.rows.first().weightedAverage)
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun `rubric evaluation event updates dependent calculated column and weighted average live`() = runTest {
+        val classId = 1L
+        val student = Student(id = 1L, firstName = "Ana", lastName = "Lopez")
+        val rubricCol = NotebookColumnDefinition(
+            id = "rubric_1",
+            title = "Rúbrica",
+            type = NotebookColumnType.RUBRIC,
+            evaluationId = 10L,
+            rubricId = 5L,
+            countsTowardAverage = false,
+        )
+        val examCol = NotebookColumnDefinition(
+            id = "exam_1",
+            title = "Examen",
+            type = NotebookColumnType.NUMERIC,
+            countsTowardAverage = false,
+        )
+        val calcCol = NotebookColumnDefinition(
+            id = "calc_mix",
+            title = "Mixta",
+            type = NotebookColumnType.CALCULATED,
+            formula = "[rubric_1] * 0.5 + [exam_1] * 0.5",
+            weight = 1.0,
+            countsTowardAverage = true,
+        )
+        val snapshot = NotebookSheet(
+            classId = classId,
+            tabs = emptyList(),
+            columns = listOf(rubricCol, examCol, calcCol),
+            rows = listOf(
+                NotebookRow(
+                    student = student,
+                    cells = listOf(NotebookCell(evaluationId = 10L, value = 6.0)),
+                    weightedAverage = null,
+                    persistedGrades = listOf(
+                        Grade(id = 1L, classId = classId, studentId = student.id, columnId = "exam_1", evaluationId = null, value = 8.0),
+                    ),
+                )
+            ),
+        )
+        val scope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val viewModel = createViewModel(FakeNotebookRepository(snapshot), scope = scope)
+        try {
+            viewModel.selectClass(classId)
+            advanceUntilIdle()
+
+            val before = viewModel.state.value as NotebookUiState.Data
+            assertEquals("7.0", before.numericDrafts[student.id to "calc_mix"])
+            assertEquals(7.0, before.sheet.rows.first().weightedAverage)
+
+            RubricEvaluationBus.emit(
+                RubricEvaluationSavedEvent(
+                    studentId = student.id,
+                    rubricId = 5L,
+                    selectedLevels = emptyMap(),
+                    score = 10.0,
+                    columnId = "rubric_1",
+                )
+            )
+            advanceUntilIdle()
+
+            val after = viewModel.state.value as NotebookUiState.Data
+            assertEquals("9.0", after.numericDrafts[student.id to "calc_mix"])
+            assertEquals(9.0, after.sheet.rows.first().weightedAverage)
         } finally {
             scope.cancel()
         }

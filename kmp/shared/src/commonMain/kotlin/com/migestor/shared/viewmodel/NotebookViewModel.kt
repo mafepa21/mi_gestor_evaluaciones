@@ -209,10 +209,6 @@ class NotebookViewModel(
                     // Buscar el evaluationId asociado a esa columna
                     val evalId = currentState.sheet.columns.find { it.id == columnId }?.evaluationId ?: return@update currentState
 
-                    _numericDrafts.update { drafts ->
-                        drafts + ((event.studentId to columnId) to event.score.toString())
-                    }
-
                     val updatedRows = currentState.sheet.rows.map { row ->
                         if (row.student.id == event.studentId) {
                             val updatedCells = row.cells.map { cell ->
@@ -227,9 +223,24 @@ class NotebookViewModel(
                             row
                         }
                     }
+                    val updatedSheet = currentState.sheet.copy(rows = updatedRows)
+                    val recalculatedDrafts = _numericDrafts.value.toMutableMap()
+                    recalculatedDrafts[event.studentId to columnId] = event.score.toString()
+                    applyCalculatedDraftsForStudent(
+                        studentId = event.studentId,
+                        snapshot = updatedSheet,
+                        evaluations = cachedEvaluations,
+                        numericDrafts = recalculatedDrafts,
+                    )
+                    _numericDrafts.value = recalculatedDrafts
+                    val sanitizedSheet = stripStaleCalculatedPersistedGrades(
+                        sheet = updatedSheet,
+                        numericDrafts = recalculatedDrafts,
+                        onlyStudentId = event.studentId,
+                    )
                     currentState.copy(
-                        sheet = currentState.sheet.copy(rows = updatedRows),
-                        numericDrafts = _numericDrafts.value
+                        sheet = sanitizedSheet,
+                        numericDrafts = recalculatedDrafts
                     ).withActiveTabAveragesForStudent(event.studentId)
                 }
             }
@@ -279,9 +290,13 @@ class NotebookViewModel(
         }
 
         applyCalculatedDrafts(snapshot = snapshot, evaluations = evaluations, numericDrafts = numDrafts)
+        val sanitizedSnapshot = stripStaleCalculatedPersistedGrades(
+            sheet = snapshot,
+            numericDrafts = numDrafts,
+        )
 
         return NotebookUiState.Data(
-            sheet = snapshot,
+            sheet = sanitizedSnapshot,
             selectedColumnIds = previous?.selectedColumnIds ?: emptySet(),
             isColumnSelectionMode = previous?.isColumnSelectionMode ?: false,
             rubricEvaluationTarget = previous?.rubricEvaluationTarget,
@@ -1108,12 +1123,11 @@ class NotebookViewModel(
                 _textDrafts.update { it + ((studentId to columnId) to valStr) }
             }
         }
-        if (type == NotebookColumnType.NUMERIC || type == NotebookColumnType.RUBRIC) {
-            recalculateCalculatedDraftsForStudent(studentId)
-        }
         markDirty()
         
-        // Optimismo: actualizamos también el sheet localmente si es posible
+        // Optimismo: actualizamos primero el sheet local y despues recalculamos las columnas
+        // calculadas sobre ese estado actualizado para que las formulas y la media usen el
+        // valor recien editado (o vacio si se borro la nota).
         updateDataStateForStudent(studentId) { currentState ->
             val updatedRows = currentState.sheet.rows.map { row ->
                 if (row.student.id == studentId) {
@@ -1146,9 +1160,33 @@ class NotebookViewModel(
                     )
                 } else row
             }
+            val updatedSheet = currentState.sheet.copy(rows = updatedRows)
+            val updatedNumericDrafts = if (
+                type == NotebookColumnType.NUMERIC ||
+                type == NotebookColumnType.RUBRIC ||
+                type == NotebookColumnType.CHECK ||
+                type == NotebookColumnType.ORDINAL
+            ) {
+                val recalculated = _numericDrafts.value.toMutableMap()
+                applyCalculatedDraftsForStudent(
+                    studentId = studentId,
+                    snapshot = updatedSheet,
+                    evaluations = cachedEvaluations,
+                    numericDrafts = recalculated,
+                )
+                _numericDrafts.value = recalculated
+                recalculated
+            } else {
+                _numericDrafts.value
+            }
+            val sanitizedSheet = stripStaleCalculatedPersistedGrades(
+                sheet = updatedSheet,
+                numericDrafts = updatedNumericDrafts,
+                onlyStudentId = studentId,
+            )
             currentState.copy(
-                sheet = currentState.sheet.copy(rows = updatedRows),
-                numericDrafts = _numericDrafts.value,
+                sheet = sanitizedSheet,
+                numericDrafts = updatedNumericDrafts,
                 textDrafts = _textDrafts.value,
                 checkDrafts = _checkDrafts.value
             )
@@ -1181,9 +1219,23 @@ class NotebookViewModel(
                     )
                 )
             }
+            val updatedSheet = currentState.sheet.copy(rows = updatedRows)
+            val recalculated = _numericDrafts.value.toMutableMap()
+            applyCalculatedDraftsForStudent(
+                studentId = studentId,
+                snapshot = updatedSheet,
+                evaluations = cachedEvaluations,
+                numericDrafts = recalculated,
+            )
+            _numericDrafts.value = recalculated
+            val sanitizedSheet = stripStaleCalculatedPersistedGrades(
+                sheet = updatedSheet,
+                numericDrafts = recalculated,
+                onlyStudentId = studentId,
+            )
             currentState.copy(
-                sheet = currentState.sheet.copy(rows = updatedRows),
-                numericDrafts = _numericDrafts.value,
+                sheet = sanitizedSheet,
+                numericDrafts = recalculated,
                 textDrafts = _textDrafts.value,
                 checkDrafts = _checkDrafts.value,
             )
@@ -2370,18 +2422,6 @@ class NotebookViewModel(
         return collected
     }
 
-    private fun recalculateCalculatedDraftsForStudent(studentId: Long) {
-        val currentState = _state.value as? NotebookUiState.Data ?: return
-        val recalculated = _numericDrafts.value.toMutableMap()
-        applyCalculatedDraftsForStudent(
-            studentId = studentId,
-            snapshot = currentState.sheet,
-            evaluations = cachedEvaluations,
-            numericDrafts = recalculated
-        )
-        _numericDrafts.value = recalculated
-    }
-
     private fun applyCalculatedDrafts(
         snapshot: NotebookSheet,
         evaluations: List<Evaluation>,
@@ -2465,8 +2505,10 @@ class NotebookViewModel(
             }
         }
         for (column in columns) {
+            if (column.type == NotebookColumnType.CALCULATED) continue
             val value = resolveColumnNumericValue(
                 studentId = studentId,
+                row = row,
                 column = column,
                 numericDrafts = numericDrafts,
                 cellValueByEvalId = cellValueByEvalId,
@@ -2483,6 +2525,7 @@ class NotebookViewModel(
             val result = runCatching { formulaEvaluator.evaluate(formula, vars) }.getOrNull()
             if (result != null) {
                 numericDrafts[studentId to column.id] = result.toString()
+                vars[column.id] = result
             } else {
                 // La formula fallo (variable ausente tras borrar la nota que referenciaba,
                 // division por cero, ...): no debe conservarse un valor calculado stale de
@@ -2494,6 +2537,33 @@ class NotebookViewModel(
         }
     }
 
+    private fun stripStaleCalculatedPersistedGrades(
+        sheet: NotebookSheet,
+        numericDrafts: Map<Pair<Long, String>, String>,
+        onlyStudentId: Long? = null,
+    ): NotebookSheet {
+        val calculatedIds = sheet.columns
+            .asSequence()
+            .filter { it.type == NotebookColumnType.CALCULATED && !it.formula.isNullOrBlank() }
+            .map { it.id }
+            .toSet()
+        if (calculatedIds.isEmpty()) return sheet
+        var changed = false
+        val updatedRows = sheet.rows.map { row ->
+            if (onlyStudentId != null && row.student.id != onlyStudentId) return@map row
+            val filteredGrades = row.persistedGrades.filterNot { grade ->
+                grade.columnId in calculatedIds && !numericDrafts.containsKey(row.student.id to grade.columnId)
+            }
+            if (filteredGrades.size == row.persistedGrades.size) {
+                row
+            } else {
+                changed = true
+                row.copy(persistedGrades = filteredGrades)
+            }
+        }
+        return if (changed) sheet.copy(rows = updatedRows) else sheet
+    }
+
     private fun resolveEvaluationValue(
         studentId: Long,
         evaluationId: Long,
@@ -2503,28 +2573,41 @@ class NotebookViewModel(
         gradeValueByColumnId: Map<String, Double?>,
     ): Double? {
         val generatedColumnId = "eval_$evaluationId"
-        return parseDraftNumber(numericDrafts[studentId to generatedColumnId])
-            ?: cellValueByEvalId[evaluationId]
+        val key = studentId to generatedColumnId
+        if (numericDrafts.containsKey(key)) {
+            return parseDraftNumber(numericDrafts[key])
+        }
+        return cellValueByEvalId[evaluationId]
             ?: gradeValueByEvalId[evaluationId]
             ?: gradeValueByColumnId[generatedColumnId]
     }
 
     private fun resolveColumnNumericValue(
         studentId: Long,
+        row: NotebookRow,
         column: NotebookColumnDefinition,
         numericDrafts: Map<Pair<Long, String>, String>,
         cellValueByEvalId: Map<Long, Double?>,
         gradeValueByEvalId: Map<Long, Double?>,
         gradeValueByColumnId: Map<String, Double?>,
     ): Double? {
-        return parseDraftNumber(numericDrafts[studentId to column.id])
-            ?: column.evaluationId?.let { evalId ->
-                parseDraftNumber(numericDrafts[studentId to "eval_$evalId"])
-                    ?: cellValueByEvalId[evalId]
-                    ?: gradeValueByColumnId[column.id]
-                    ?: gradeValueByEvalId[evalId]
+        val directKey = studentId to column.id
+        if (numericDrafts.containsKey(directKey)) {
+            return parseDraftNumber(numericDrafts[directKey])?.let { column.rescaleNumericGrade(it) }
+        }
+        val evalRaw = column.evaluationId?.let { evalId ->
+            val evalKey = studentId to "eval_$evalId"
+            if (numericDrafts.containsKey(evalKey)) {
+                return parseDraftNumber(numericDrafts[evalKey])?.let { column.rescaleNumericGrade(it) }
             }
-            ?: gradeValueByColumnId[column.id]
+            cellValueByEvalId[evalId]
+                ?: gradeValueByColumnId[column.id]
+                ?: gradeValueByEvalId[evalId]
+        } ?: gradeValueByColumnId[column.id]
+        if (evalRaw != null) {
+            return column.rescaleNumericGrade(evalRaw)
+        }
+        return row.gradeValueFor(column = column, numericDrafts = numericDrafts)
     }
 
     private fun parseDraftNumber(raw: String?): Double? {

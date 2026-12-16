@@ -3,6 +3,7 @@ package com.migestor.shared.usecase
 import com.migestor.shared.domain.Grade
 import com.migestor.shared.domain.NotebookColumnDefinition
 import com.migestor.shared.domain.NotebookColumnType
+import com.migestor.shared.domain.NotebookColumnVisibility
 import com.migestor.shared.domain.NotebookRow
 import com.migestor.shared.domain.NotebookTab
 import com.migestor.shared.domain.Student
@@ -114,6 +115,70 @@ class AverageCacheTest {
         val reweightedTabs = tabs.map { if (it.id == "b1") it.copy(weight = 50.0) else it }
         build(listOf(firstRow.copyWithValue(7.0), secondRow), activeTabs = reweightedTabs)
         assertEquals(5, computeCount)
+    }
+
+    @Test
+    fun `recomputes average when a hidden counting column grade changes`() {
+        val cache = AverageCache()
+        var computeCount = 0
+        val columns = listOf(
+            NotebookColumnDefinition(
+                id = "hidden_col",
+                title = "Oculta",
+                type = NotebookColumnType.NUMERIC,
+                visibility = NotebookColumnVisibility.HIDDEN,
+                isHidden = true,
+                weight = 1.0,
+            ),
+            NotebookColumnDefinition(
+                id = "visible_col",
+                title = "Visible",
+                type = NotebookColumnType.NUMERIC,
+                weight = 1.0,
+            ),
+        )
+        fun rowWithGrades(hiddenValue: Double, visibleValue: Double) = NotebookRow(
+            student = Student(id = 1L, firstName = "Ana", lastName = "Lopez"),
+            cells = emptyList(),
+            weightedAverage = null,
+            persistedGrades = listOf(
+                Grade(id = 1L, classId = 1L, studentId = 1L, columnId = "hidden_col", evaluationId = null, value = hiddenValue),
+                Grade(id = 2L, classId = 1L, studentId = 1L, columnId = "visible_col", evaluationId = null, value = visibleValue),
+            ),
+        )
+
+        val initialRow = rowWithGrades(hiddenValue = 4.0, visibleValue = 8.0)
+        val first = cache.explanationsByStudent(
+            rows = listOf(initialRow),
+            columns = columns,
+        ) { targetRow, calculatedValues ->
+            computeCount += 1
+            targetRow.computeAverageExplanation(columns = columns, calculatedValuesByColumnId = calculatedValues)
+        }
+        assertEquals(6.0, first[1L]?.average)
+        assertEquals(1, computeCount)
+
+        // Same grades -> cache hit
+        val cached = cache.explanationsByStudent(
+            rows = listOf(initialRow),
+            columns = columns,
+        ) { targetRow, calculatedValues ->
+            computeCount += 1
+            targetRow.computeAverageExplanation(columns = columns, calculatedValuesByColumnId = calculatedValues)
+        }
+        assertEquals(6.0, cached[1L]?.average)
+        assertEquals(1, computeCount)
+
+        // Changing the hidden counting column MUST miss the cache and update the average
+        val updated = cache.explanationsByStudent(
+            rows = listOf(rowWithGrades(hiddenValue = 10.0, visibleValue = 8.0)),
+            columns = columns,
+        ) { targetRow, calculatedValues ->
+            computeCount += 1
+            targetRow.computeAverageExplanation(columns = columns, calculatedValuesByColumnId = calculatedValues)
+        }
+        assertEquals(9.0, updated[1L]?.average)
+        assertEquals(2, computeCount)
     }
 
     private fun row(

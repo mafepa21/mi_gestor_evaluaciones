@@ -943,14 +943,14 @@ extension NotebookModuleView {
             showToast("No hay columnas ocultas para mostrar", style: .warning)
             return
         }
-        // TODO(backend-batch): replace per-column saves with a single batch visibility mutation.
-        columns.forEach { column in
-            bridge.saveColumn(column: copyNotebookColumn(
+        let updatedColumns = columns.map { column in
+            copyNotebookColumn(
                 column,
                 isHidden: false,
                 visibility: .visible
-            ))
+            )
         }
+        bridge.saveColumns(columns: updatedColumns)
         showToast(columns.count == 1 ? "Columna visible" : "Columnas ocultas visibles")
         scheduleToolbarStateSyncIfLoaded()
     }
@@ -971,13 +971,13 @@ extension NotebookModuleView {
     }
 
     func reorderManagedColumns(_ reorderedColumns: [NotebookColumnDefinition]) {
-        // TODO(backend-batch): persist reordered columns in one backend batch instead of many saves.
-        reorderedColumns.enumerated().forEach { index, column in
+        let updatedColumns = reorderedColumns.enumerated().compactMap { index, column -> NotebookColumnDefinition? in
             let nextOrder = Int32(index)
-            if column.order != nextOrder {
-                bridge.saveColumn(column: copyNotebookColumn(column, order: nextOrder))
-            }
+            guard column.order != nextOrder else { return nil }
+            return copyNotebookColumn(column, order: nextOrder)
         }
+        guard !updatedColumns.isEmpty else { return }
+        bridge.saveColumns(columns: updatedColumns)
         showToast("Columnas reordenadas")
         scheduleToolbarStateSyncIfLoaded()
     }

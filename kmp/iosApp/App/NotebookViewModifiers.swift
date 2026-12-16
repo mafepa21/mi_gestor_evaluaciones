@@ -24,6 +24,55 @@ enum NotebookGridKeyCommand: Equatable {
     /// ⌘C / ⌘V con el grid enfocado (no mientras se edita una celda).
     case copy
     case paste
+
+    @available(iOS 17.0, macOS 14.0, *)
+    static func resolve(
+        key: KeyEquivalent,
+        characters: String,
+        modifiers: EventModifiers,
+        isRepeat: Bool,
+        handlesCommandCopyPaste: Bool
+    ) -> NotebookGridKeyCommand? {
+        if handlesCommandCopyPaste && modifiers == .command && !isRepeat {
+            let lowered = characters.lowercased()
+            if lowered == "c" { return .copy }
+            if lowered == "v" { return .paste }
+        }
+        if modifiers.contains(.command) || modifiers.contains(.control) || modifiers.contains(.option) {
+            return nil
+        }
+        switch key {
+        case .upArrow:
+            return .move(.up)
+        case .downArrow:
+            return .move(.down)
+        case .leftArrow:
+            return .move(.left)
+        case .rightArrow:
+            return .move(.right)
+        case .tab:
+            guard !isRepeat else { return nil }
+            return .move(modifiers.contains(.shift) ? .left : .right)
+        case .return:
+            guard !isRepeat else { return nil }
+            return .edit
+        case .escape:
+            guard !isRepeat else { return nil }
+            return .cancel
+        default:
+            guard !isRepeat else { return nil }
+            guard let seed = gradeCharacter(from: characters) else { return nil }
+            return .type(seed)
+        }
+    }
+
+    static func gradeCharacter(from characters: String) -> String? {
+        guard characters.count == 1, let scalar = characters.unicodeScalars.first else { return nil }
+        if CharacterSet.decimalDigits.contains(scalar) || characters == "," || characters == "." {
+            return characters
+        }
+        return nil
+    }
 }
 
 private struct NotebookKeyboardNavigationModifier: ViewModifier {
@@ -37,7 +86,7 @@ private struct NotebookKeyboardNavigationModifier: ViewModifier {
                 .focusable()
                 .focused(isActive)
                 .onKeyPress(phases: [.down, .repeat]) { press in
-                    handleMacKeyPress(press)
+                    handleKeyPress(press, handlesCommandCopyPaste: false)
                 }
                 // Copiar/Pegar del menú Edición cuando el grid tiene el foco. Los campos de texto
                 // de una celda en edición tienen su propio foco y siguen con el portapapeles normal.
@@ -55,18 +104,8 @@ private struct NotebookKeyboardNavigationModifier: ViewModifier {
             content
                 .focusable()
                 .focused(isActive)
-                .onKeyPress(.return) {
-                    onCommand(.edit)
-                    return .handled
-                }
-                .onKeyPress(.tab) {
-                    onCommand(.move(.down))
-                    return .handled
-                }
-                .onKeyPress(characters: CharacterSet(charactersIn: "cv"), phases: .down) { press in
-                    guard press.modifiers == .command else { return .ignored }
-                    onCommand(press.characters == "c" ? .copy : .paste)
-                    return .handled
+                .onKeyPress(phases: [.down, .repeat]) { press in
+                    handleKeyPress(press, handlesCommandCopyPaste: true)
                 }
             #endif
         } else {
@@ -75,50 +114,22 @@ private struct NotebookKeyboardNavigationModifier: ViewModifier {
     }
 
     @available(iOS 17.0, macOS 14.0, *)
-    private func handleMacKeyPress(_ press: KeyPress) -> KeyPress.Result {
-        if press.modifiers.contains(.command) || press.modifiers.contains(.control) || press.modifiers.contains(.option) {
+    private func handleKeyPress(_ press: KeyPress, handlesCommandCopyPaste: Bool) -> KeyPress.Result {
+        let isRepeat = press.phase == .repeat
+        if isRepeat && (press.key == .tab || press.key == .return || press.key == .escape) {
+            return .handled
+        }
+        guard let command = NotebookGridKeyCommand.resolve(
+            key: press.key,
+            characters: press.characters,
+            modifiers: press.modifiers,
+            isRepeat: isRepeat,
+            handlesCommandCopyPaste: handlesCommandCopyPaste
+        ) else {
             return .ignored
         }
-        let isRepeat = press.phase == .repeat
-        switch press.key {
-        case .upArrow:
-            onCommand(.move(.up))
-            return .handled
-        case .downArrow:
-            onCommand(.move(.down))
-            return .handled
-        case .leftArrow:
-            onCommand(.move(.left))
-            return .handled
-        case .rightArrow:
-            onCommand(.move(.right))
-            return .handled
-        case .tab:
-            guard !isRepeat else { return .handled }
-            onCommand(.move(press.modifiers.contains(.shift) ? .left : .right))
-            return .handled
-        case .return:
-            guard !isRepeat else { return .handled }
-            onCommand(.edit)
-            return .handled
-        case .escape:
-            guard !isRepeat else { return .handled }
-            onCommand(.cancel)
-            return .handled
-        default:
-            guard !isRepeat else { return .ignored }
-            guard let seed = gradeCharacter(from: press.characters) else { return .ignored }
-            onCommand(.type(seed))
-            return .handled
-        }
-    }
-
-    private func gradeCharacter(from characters: String) -> String? {
-        guard characters.count == 1, let scalar = characters.unicodeScalars.first else { return nil }
-        if CharacterSet.decimalDigits.contains(scalar) || characters == "," || characters == "." {
-            return characters
-        }
-        return nil
+        onCommand(command)
+        return .handled
     }
 }
 

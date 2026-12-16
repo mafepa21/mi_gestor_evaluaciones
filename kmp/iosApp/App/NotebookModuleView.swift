@@ -516,7 +516,9 @@ struct NotebookModuleView: View {
                         }
                     )
                 }
-                if !tabs.isEmpty && focusMode == .normal && !isCompact {
+                // Mantener fija la tira de pestañas en ancho normal aunque se enfoque una celda
+                // o se abra el inspector evita que el grid salte en vertical bajo el dedo.
+                if !tabs.isEmpty && !isCompact {
                     NotebookTabStrip(
                         tabs: tabs,
                         activeTabId: activeRootNotebookTabId(data: data),

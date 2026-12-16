@@ -163,7 +163,7 @@ struct NotebookQuickKeypadDock: View {
                         .fill(EvaluationDesign.accent.opacity(0.16))
                         .frame(width: 32, height: 32)
                     Text(studentInitials ?? "—")
-                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .notebookFont(size: 12, weight: .bold, design: .rounded)
                         .foregroundStyle(EvaluationDesign.accent)
                 }
 
@@ -213,14 +213,14 @@ struct NotebookQuickKeypadDock: View {
 
                 let gradeText = cleanGradePreview
                 Text(gradeText.isEmpty ? "—" : gradeText)
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .notebookFont(size: 20, weight: .bold, design: .rounded)
                     .foregroundStyle(gradeText.isEmpty ? Color.secondary : EvaluationDesign.accent)
                     .contentTransition(.numericText())
                     .frame(minWidth: 38, alignment: .trailing)
 
                 if let stamp = detectedStampItem {
                     Image(systemName: stamp.symbol)
-                        .font(.system(size: 15, weight: .bold))
+                        .notebookFont(size: 15, weight: .bold)
                         .foregroundStyle(stamp.tintColor)
                         .accessibilityLabel("Sello: \(stamp.title)")
                 }
@@ -235,7 +235,7 @@ struct NotebookQuickKeypadDock: View {
             if let onOpenStamps {
                 Button(action: onOpenStamps) {
                     Image(systemName: "seal.fill")
-                        .font(.system(size: 16, weight: .semibold))
+                        .notebookFont(size: 16, weight: .semibold)
                         .foregroundStyle(EvaluationDesign.accent)
                         .frame(width: 36, height: 36)
                         .background(
@@ -257,7 +257,7 @@ struct NotebookQuickKeypadDock: View {
             // Close button
             Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 20, weight: .medium))
+                    .notebookFont(size: 20, weight: .medium)
                     .foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
@@ -351,7 +351,7 @@ struct NotebookQuickKeypadDock: View {
             onApplyGrade("\(number)")
         } label: {
             Text("\(number)")
-                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .notebookFont(size: 16, weight: .bold, design: .rounded)
                 .foregroundStyle(isCurrent ? Color.white : Color.primary)
                 .frame(minWidth: 44, maxWidth: 64, minHeight: 44)
                 .background(
@@ -371,7 +371,7 @@ struct NotebookQuickKeypadDock: View {
     private func modifierButton(_ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                .notebookFont(size: 14, weight: .semibold, design: .monospaced)
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 10)
                 .frame(minWidth: 44, minHeight: 44)
@@ -397,7 +397,7 @@ struct NotebookQuickKeypadDock: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .semibold))
+                .notebookFont(size: 15, weight: .semibold)
                 .foregroundStyle(isEnabled ? Color.primary : Color.secondary.opacity(0.35))
                 .frame(width: 44, height: 44)
                 .background(
@@ -497,7 +497,7 @@ struct NotebookQuickKeypadDock: View {
 
             Button(action: onClose) {
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 20, weight: .medium))
+                    .notebookFont(size: 20, weight: .medium)
                     .foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())

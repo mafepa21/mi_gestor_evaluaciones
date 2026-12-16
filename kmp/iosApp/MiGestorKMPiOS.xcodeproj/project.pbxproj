@@ -1073,6 +1073,7 @@
 		F452AFCFF761A99E3E5E44DB /* TournamentPhaseTimelineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7CCC94057BCC6003F1710550 /* TournamentPhaseTimelineTests.swift */; };
 		F4E26E4B8D0895AF6C970EB2 /* PlannerSessionGlance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 316939D68DF5F8E07E2635E9 /* PlannerSessionGlance.swift */; };
 		F517067026DC1ECB2DE8EB08 /* KmpBridge+WorkGroupMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 826C73D54773EA5512792FAF /* KmpBridge+WorkGroupMarks.swift */; };
+		F541EB328E13DBE167B38F2E /* NotebookTier3UXTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2470EEF04B169C62908706A4 /* NotebookTier3UXTests.swift */; };
 		F57B3AEB826FCC022A0E48DC /* MiGestorKit.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 9B37D82D4C30174CBD843E47 /* MiGestorKit.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		F5B53E702D8FF43EAC82D921 /* AddColumnSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 583BC23E9E292D736CC9EF49 /* AddColumnSheet.swift */; };
 		F5D4B655C174800ABAD76329 /* AppleFoundationAnalyticsService.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2EB53505ACE7B6CA23A520F /* AppleFoundationAnalyticsService.swift */; };
@@ -1251,6 +1252,7 @@
 		22A843B7836ADC09ABE07A6E /* InclusionTrackerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InclusionTrackerView.swift; sourceTree = "<group>"; };
 		238C54D7D92BFEE58208FC2F /* PlacementTournamentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlacementTournamentTests.swift; sourceTree = "<group>"; };
 		246EEFCF796608A3FDAE0AEA /* NotebookWorkGroupPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookWorkGroupPolicy.swift; sourceTree = "<group>"; };
+		2470EEF04B169C62908706A4 /* NotebookTier3UXTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookTier3UXTests.swift; sourceTree = "<group>"; };
 		2535907CB33BFE4DDB88FDCA /* PlannerCalendarEventSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlannerCalendarEventSheet.swift; sourceTree = "<group>"; };
 		259F3F668AC70D848E969E56 /* Standings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Standings.swift; sourceTree = "<group>"; };
 		26E65AEB66C13E89107AA8BA /* SupportMeasureBulkImportSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportMeasureBulkImportSheet.swift; sourceTree = "<group>"; };
@@ -1911,6 +1913,7 @@
 				42844DB2AE9B7C84A319DB22 /* NotebookPhysicalTestColumnsTests.swift */,
 				34F0AFAC62CDE8B8996E9EFA /* NotebookTier1TrustTests.swift */,
 				C3640ED8679B05C3B277D0A2 /* NotebookTier2ResponsivenessTests.swift */,
+				2470EEF04B169C62908706A4 /* NotebookTier3UXTests.swift */,
 				20EE80FA20BE8E0C4C732321 /* NotebookWorkGroupImportTests.swift */,
 				659E68B250103237250CA60E /* PhysicalScaleSpreadsheetImportTests.swift */,
 				C5023668C22688C4DDA892A0 /* PhysicalTestNotebookPlacementTests.swift */,
@@ -2890,6 +2893,7 @@
 				58D7CFB9EDEA2903EB9E83C8 /* NotebookPhysicalTestColumnsTests.swift in Sources */,
 				343ACE8C2795143360D30C09 /* NotebookTier1TrustTests.swift in Sources */,
 				A5ACFFDED1F49488ADDE7940 /* NotebookTier2ResponsivenessTests.swift in Sources */,
+				F541EB328E13DBE167B38F2E /* NotebookTier3UXTests.swift in Sources */,
 				291FB5143C0E35F49D108703 /* NotebookWorkGroupImportTests.swift in Sources */,
 				B883628F83A41EBC7C5820B0 /* PhysicalScaleSpreadsheetImportTests.swift in Sources */,
 				F20DF5D7B898A033FC6257D5 /* PhysicalTestNotebookPlacementTests.swift in Sources */,

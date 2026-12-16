@@ -33,11 +33,19 @@ struct NotebookDividerHandle: View {
     @State private var isHovering = false
     @Environment(\.uiFeatureFlags) private var uiFeatureFlags
 
+    private var handleHitWidth: CGFloat {
+        #if os(macOS)
+        12
+        #else
+        16
+        #endif
+    }
+
     var body: some View {
         ZStack {
             Rectangle()
                 .fill(Color.clear)
-                .frame(width: 12)
+                .frame(width: handleHitWidth)
                 .contentShape(Rectangle())
             
             Rectangle()
@@ -52,7 +60,7 @@ struct NotebookDividerHandle: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
         }
-        .frame(width: 12)
+        .frame(width: handleHitWidth)
         .modifier(NotebookResizeCursorModifier())
         #if os(macOS)
         .onHover { hovering in
@@ -463,17 +471,32 @@ struct NotebookResizableHeader<Content: View>: View {
         self.content = content()
     }
 
+    private static var columnResizeHitWidth: CGFloat {
+        #if os(macOS)
+        6
+        #else
+        16
+        #endif
+    }
+
     var body: some View {
         ZStack(alignment: .trailing) {
             content
 
-            Rectangle()
-                .fill(isDragging ? Color.accentColor : Color.clear)
-                .frame(width: isDragging ? 2 : 4)
-                .offset(x: (liveWidth ?? width) - width)
-                .contentShape(Rectangle())
-                .modifier(NotebookResizeCursorModifier())
-                .gesture(
+            ZStack(alignment: .trailing) {
+                Color.clear
+                    .frame(width: Self.columnResizeHitWidth)
+                if isDragging {
+                    Rectangle()
+                        .fill(Color.accentColor)
+                        .frame(width: 2)
+                }
+            }
+            .frame(width: Self.columnResizeHitWidth)
+            .offset(x: (liveWidth ?? width) - width)
+            .contentShape(Rectangle())
+            .modifier(NotebookResizeCursorModifier())
+            .gesture(
                     DragGesture(minimumDistance: 2, coordinateSpace: .global)
                         .updating($isGestureActive) { _, active, _ in
                             active = true

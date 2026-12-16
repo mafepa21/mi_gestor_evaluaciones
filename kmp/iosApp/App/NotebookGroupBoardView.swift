@@ -336,7 +336,6 @@ struct NotebookGroupBoardView: View {
     let onEditGroup: (Int64) -> Void
     let onDeleteGroup: (Int64) -> Void
     let onImportExcel: () -> Void
-    let onGenerateCooperative: () -> Void
 
     @State private var showingAutoCompose = false
     @State private var showingHistory = false
@@ -680,9 +679,6 @@ struct NotebookGroupBoardView: View {
                 Divider()
                 Button(action: onImportExcel) {
                     Label("Importar desde Excel", systemImage: "square.and.arrow.down")
-                }
-                Button(action: onGenerateCooperative) {
-                    Label("Equipos cooperativos (IA)", systemImage: "sparkles")
                 }
             } label: {
                 Image(systemName: "ellipsis").frame(minWidth: 32, minHeight: 32)

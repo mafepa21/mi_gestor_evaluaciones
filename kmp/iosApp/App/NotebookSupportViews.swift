@@ -29,10 +29,10 @@ struct FlexibleTagRow: View {
     private func tagContent(for item: String) -> some View {
         if item.contains(".") {
             Image(systemName: item)
-                .font(.system(size: 18, weight: .bold, design: .rounded))
+                .notebookFont(size: 18, weight: .bold, design: .rounded)
         } else {
             Text(item.isEmpty ? "Sin icono" : item)
-                .font(.system(size: item.isEmpty ? 11 : 18, weight: .bold, design: .rounded))
+                .notebookFont(size: item.isEmpty ? 11 : 18, weight: .bold, design: .rounded)
         }
     }
 }
@@ -51,7 +51,7 @@ struct NotebookContentUnavailableView: View {
     var body: some View {
         VStack(spacing: 12) {
             Image(systemName: systemImage)
-                .font(.system(size: 34, weight: .semibold))
+                .notebookFont(size: 34, weight: .semibold)
                 .foregroundStyle(.secondary)
 
             Text(title)
@@ -96,12 +96,12 @@ struct NotebookStateCard<Accessory: View>: View {
             NotebookSurface(cornerRadius: NotebookStyle.cardRadius, fill: NotebookStyle.surfaceMuted, padding: 28) {
                 VStack(spacing: 12) {
                     Image(systemName: systemImage)
-                        .font(.system(size: 28, weight: .semibold))
+                        .notebookFont(size: 28, weight: .semibold)
                         .foregroundStyle(tint)
                     Text(title)
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .notebookFont(size: 22, weight: .bold, design: .rounded)
                     Text(message)
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
+                        .notebookFont(size: 14, weight: .medium, design: .rounded)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                     accessory
@@ -221,6 +221,7 @@ struct NotebookSaveStatusOverlay: View {
     let attendanceError: String?
     let onRetry: () -> Void
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Solo se enseña "Guardando…" si el guardado tarda: así no parpadea en
     /// cada nota, que normalmente se guarda en milisegundos.
     @State private var showsSlowSave = false
@@ -252,9 +253,9 @@ struct NotebookSaveStatusOverlay: View {
                 savingChip
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: isFailed)
-        .animation(.easeInOut(duration: 0.2), value: attendanceError)
-        .animation(.easeInOut(duration: 0.2), value: showsSlowSave && isBusy)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: isFailed)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: attendanceError)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: showsSlowSave && isBusy)
         .task(id: isBusy) {
             guard isBusy else {
                 showsSlowSave = false

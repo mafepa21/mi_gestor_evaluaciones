@@ -38,6 +38,7 @@ struct NotebookModuleView: View {
 
     @EnvironmentObject var layoutState: WorkspaceLayoutState
     @Environment(\.uiFeatureFlags) var uiFeatureFlags
+    @Environment(\.accessibilityReduceMotion) var reduceMotion
     #if os(iOS)
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     #endif
@@ -435,7 +436,7 @@ struct NotebookModuleView: View {
                         activeFilterCount: (groupByWorkGroupMode == "none" ? 0 : 1) + (selectedGroupId == nil ? 0 : 1),
                         isQuickKeypadPresented: isQuickKeypadPresented,
                         onToggleQuickKeypad: {
-                            withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                            withAnimation(reduceMotion ? nil : .spring(response: 0.28, dampingFraction: 0.85)) {
                                 isQuickKeypadPresented.toggle()
                             }
                         },

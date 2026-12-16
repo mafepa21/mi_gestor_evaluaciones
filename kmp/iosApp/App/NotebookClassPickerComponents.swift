@@ -197,9 +197,9 @@ struct NotebookClassCoverCard: View {
                         // Píldora de etapa o curso
                         HStack(spacing: 4) {
                             Image(systemName: theme.icon)
-                                .font(.system(size: 9, weight: .bold))
+                                .notebookFont(size: 9, weight: .bold)
                             Text(theme.stageLabel)
-                                .font(.system(size: 9, weight: .black, design: .rounded))
+                                .notebookFont(size: 9, weight: .black, design: .rounded)
                         }
                         .foregroundStyle(theme.primary)
                         .padding(.horizontal, 6)
@@ -211,7 +211,7 @@ struct NotebookClassCoverCard: View {
 
                         // Nombre del grupo
                         Text(schoolClass.name)
-                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                            .notebookFont(size: 14, weight: .bold, design: .rounded)
                             .foregroundStyle(Color.primary)
                             .lineLimit(2)
                             .multilineTextAlignment(.center)
@@ -220,7 +220,7 @@ struct NotebookClassCoverCard: View {
                         // Asignatura asociada si existe
                         if let subject = subjectName, !subject.isEmpty {
                             Text(subject)
-                                .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                .notebookFont(size: 10, weight: .semibold, design: .rounded)
                                 .foregroundStyle(Color.secondary)
                                 .lineLimit(1)
                         }
@@ -228,9 +228,9 @@ struct NotebookClassCoverCard: View {
                         // Cápsula de alumnos integrada en la placa
                         HStack(spacing: 3) {
                             Image(systemName: "person.2.fill")
-                                .font(.system(size: 8, weight: .bold))
+                                .notebookFont(size: 8, weight: .bold)
                             Text(studentCountText)
-                                .font(.system(size: 9, weight: .bold, design: .rounded))
+                                .notebookFont(size: 9, weight: .bold, design: .rounded)
                         }
                         .foregroundStyle(Color.secondary)
                         .padding(.horizontal, 5)
@@ -372,7 +372,7 @@ struct NotebookClassCoverCard: View {
             action()
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 9, weight: .bold))
+                .notebookFont(size: 9, weight: .bold)
                 .foregroundStyle(Color.white)
                 .frame(width: 24, height: 24)
                 .background(
@@ -464,7 +464,7 @@ struct NotebookClassPickerPopover: View {
                     onClose()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 20))
+                        .notebookFont(size: 20)
                         .foregroundStyle(.secondary)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
@@ -525,7 +525,7 @@ struct NotebookClassPickerPopover: View {
                 if filteredClasses.isEmpty {
                     VStack(spacing: 12) {
                         Image(systemName: "books.vertical")
-                            .font(.system(size: 36))
+                            .notebookFont(size: 36)
                             .foregroundStyle(.secondary.opacity(0.6))
                         Text("Sin cuadernos que coincidan")
                             .font(.headline)
@@ -588,7 +588,7 @@ struct NotebookClassPickerPopover: View {
             }
         } label: {
             Text(title)
-                .font(.system(size: 12, weight: isSelected ? .bold : .medium, design: .rounded))
+                .notebookFont(size: 12, weight: isSelected ? .bold : .medium, design: .rounded)
                 .foregroundStyle(isSelected ? Color.white : Color.primary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)

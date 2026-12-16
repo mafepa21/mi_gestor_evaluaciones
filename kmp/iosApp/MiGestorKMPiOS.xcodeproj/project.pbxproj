@@ -211,6 +211,7 @@
 		340C2FEF1E1583D0F3D6E613 /* PilotaTournament.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7910586AE322EB6F0C3056E6 /* PilotaTournament.swift */; };
 		341900F495B701EF31C24EC0 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54EE01F341615331ECBF0041 /* Theme.swift */; };
 		3433239DDE5DF8DCB8F79FF5 /* ScheduleGridPDFRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B18D4606AA037B05A26A0280 /* ScheduleGridPDFRenderer.swift */; };
+		343ACE8C2795143360D30C09 /* NotebookTier1TrustTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34F0AFAC62CDE8B8996E9EFA /* NotebookTier1TrustTests.swift */; };
 		344BD9E662323D93A963CE0A /* WebPortalTournamentsWatcher.swift in Sources */ = {isa = PBXBuildFile; fileRef = D5A4A1D9EF93E8A4EA4CC1A4 /* WebPortalTournamentsWatcher.swift */; };
 		3476F2AB7F19E3F96DCD28F5 /* StudentEmailImportSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86256209C2C4B3F9C7924AF8 /* StudentEmailImportSheet.swift */; };
 		354BB6C805B6D3C6D26BB358 /* OnboardingModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = A92D241217A257758C98B290 /* OnboardingModels.swift */; };
@@ -1292,6 +1293,7 @@
 		335E30511BBCB3DFBF1FA0BE /* IOSFeatureRegistry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSFeatureRegistry.swift; sourceTree = "<group>"; };
 		33B08DADCF62C1C4964F38F5 /* WebPortalCrypto.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebPortalCrypto.swift; sourceTree = "<group>"; };
 		33C8D77C2BD6FFF2521AB181 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		34F0AFAC62CDE8B8996E9EFA /* NotebookTier1TrustTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookTier1TrustTests.swift; sourceTree = "<group>"; };
 		352EEB0A224407D7F429897D /* NotebookModuleDialogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookModuleDialogs.swift; sourceTree = "<group>"; };
 		35C876E0294768CC608879AC /* KmpBridge+NotebookEvaluation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "KmpBridge+NotebookEvaluation.swift"; sourceTree = "<group>"; };
 		3608E02A0A212158D57BB063 /* AppleAppCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleAppCommands.swift; sourceTree = "<group>"; };
@@ -1905,6 +1907,7 @@
 				968077A1B396C10078A51773 /* LegacyTournamentMigratorTests.swift */,
 				A7BD3D32CCB30C7251F90882 /* LomloePromptAssemblyTests.swift */,
 				42844DB2AE9B7C84A319DB22 /* NotebookPhysicalTestColumnsTests.swift */,
+				34F0AFAC62CDE8B8996E9EFA /* NotebookTier1TrustTests.swift */,
 				20EE80FA20BE8E0C4C732321 /* NotebookWorkGroupImportTests.swift */,
 				659E68B250103237250CA60E /* PhysicalScaleSpreadsheetImportTests.swift */,
 				C5023668C22688C4DDA892A0 /* PhysicalTestNotebookPlacementTests.swift */,
@@ -2882,6 +2885,7 @@
 				EB9EF09DBFD79A64E04FDBBC /* LegacyTournamentMigratorTests.swift in Sources */,
 				A860DED8EC8E06B2BC7C4F13 /* LomloePromptAssemblyTests.swift in Sources */,
 				58D7CFB9EDEA2903EB9E83C8 /* NotebookPhysicalTestColumnsTests.swift in Sources */,
+				343ACE8C2795143360D30C09 /* NotebookTier1TrustTests.swift in Sources */,
 				291FB5143C0E35F49D108703 /* NotebookWorkGroupImportTests.swift in Sources */,
 				B883628F83A41EBC7C5820B0 /* PhysicalScaleSpreadsheetImportTests.swift in Sources */,
 				F20DF5D7B898A033FC6257D5 /* PhysicalTestNotebookPlacementTests.swift in Sources */,

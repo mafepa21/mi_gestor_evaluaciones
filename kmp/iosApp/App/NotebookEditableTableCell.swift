@@ -695,9 +695,6 @@ private struct NotebookStatefulEditableTableCell: View {
     @State private var pendingCheckDraft: Bool?
     @State private var pendingNumericDraft: String?
     @State private var pendingTextDraft: String?
-    @State private var numericDragStartValue: Double?
-    @State private var numericDragLastWholeValue: Int?
-    @State private var isNumericDragging = false
     @State private var showTextPopover = false
     @State private var isNumericKeyboardPresented = false
     @State private var hasLoadedDrafts = false
@@ -784,16 +781,6 @@ private struct NotebookStatefulEditableTableCell: View {
             }
 
             cellStateOverlay
-
-            if isNumericDragging {
-                Text("Desliza para ajustar")
-                    .notebookFont(size: 10, weight: .semibold, design: .rounded)
-                    .foregroundStyle(Color.accentColor)
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 4)
-                    .background(.thinMaterial, in: Capsule())
-                    .transition(.opacity)
-            }
         }
         .frame(width: width) // la altura la fija la fila (notebookGridRowHeight)
         .contentShape(Rectangle())
@@ -1015,10 +1002,6 @@ private struct NotebookStatefulEditableTableCell: View {
                                     .foregroundStyle(tint)
                                     .lineLimit(1)
                             }
-                            Image(systemName: "arrow.up.and.down")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.secondary)
-                                .accessibilityLabel("Arrastra para ajustar en décimas")
                             Image(systemName: "keyboard")
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(.secondary)
@@ -1026,7 +1009,6 @@ private struct NotebookStatefulEditableTableCell: View {
                         .frame(maxWidth: .infinity, minHeight: 30)
                     }
                     .buttonStyle(.plain)
-                    .simultaneousGesture(numericDragGesture)
                     .popover(isPresented: $isNumericKeyboardPresented, arrowEdge: .bottom) {
                         cellKeyboardPopover
                     }
@@ -1042,7 +1024,6 @@ private struct NotebookStatefulEditableTableCell: View {
                         .onAppear {
                             focusedCellId.wrappedValue = cellId
                         }
-                        .simultaneousGesture(numericDragGesture)
 
                     #if canImport(UIKit)
                     field
@@ -1074,7 +1055,6 @@ private struct NotebookStatefulEditableTableCell: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .simultaneousGesture(numericDragGesture)
                 }
                 #endif
             case .calculated:
@@ -1318,9 +1298,6 @@ private struct NotebookStatefulEditableTableCell: View {
             .frame(maxWidth: .infinity, minHeight: 30)
         }
         .buttonStyle(.plain)
-        #if !os(macOS)
-        .simultaneousGesture(numericDragGesture)
-        #endif
         .popover(isPresented: $isNumericKeyboardPresented, arrowEdge: .bottom) {
             cellKeyboardPopover
         }
@@ -1575,34 +1552,6 @@ private struct NotebookStatefulEditableTableCell: View {
         }
         .buttonStyle(.plain)
         .help("Pase rápido")
-    }
-
-    private var numericDragGesture: some Gesture {
-        DragGesture(minimumDistance: 4)
-            .onChanged { value in
-                if numericDragStartValue == nil {
-                    numericDragStartValue = parseEditableNumber(numericDraft) ?? 0
-                    numericDragLastWholeValue = Int((parseEditableNumber(numericDraft) ?? 0).rounded(.down))
-                    isNumericDragging = true
-                }
-                guard let start = numericDragStartValue else { return }
-                let delta = Double(-value.translation.height / 20.0)
-                let adjusted = min(10.0, max(0.0, start + delta))
-                let rounded = (adjusted * 10).rounded() / 10
-                numericDraft = String(format: "%.1f", rounded)
-                let wholeValue = Int(rounded.rounded(.down))
-                if wholeValue != numericDragLastWholeValue {
-                    numericDragLastWholeValue = wholeValue
-                    AppleInteractionFeedback.play(wholeValue == 0 || wholeValue == 10 ? .warning : .selection)
-                }
-            }
-            .onEnded { _ in
-                numericDragStartValue = nil
-                numericDragLastWholeValue = nil
-                isNumericDragging = false
-                saveNumeric()
-                AppleInteractionFeedback.play(.success)
-            }
     }
 
     private var attendanceOptions: [(label: String, value: String)] {

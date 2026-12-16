@@ -114,6 +114,41 @@ extension KmpBridge {
         rememberSelectedNotebookTab(normalized, forClassId: notebookViewModel.currentClassId?.int64Value)
     }
     
+    private typealias PendingGradeQueue = NotebookPendingGradeSaveQueue<NotebookColumnDefinition>
+    private typealias PendingGradeCellKey = PendingGradeQueue.CellKey
+
+    @MainActor
+    private final class PendingGradeSaveHolder {
+        weak var owner: KmpBridge?
+        var queue = PendingGradeQueue()
+        var tasksByKey: [PendingGradeCellKey: Task<Void, Never>] = [:]
+
+        init(owner: KmpBridge) {
+            self.owner = owner
+        }
+
+        func cancelAll() {
+            for task in tasksByKey.values {
+                task.cancel()
+            }
+            tasksByKey.removeAll()
+            queue.cancelAll()
+        }
+    }
+
+    private static var pendingGradeSaveHolders: [ObjectIdentifier: PendingGradeSaveHolder] = [:]
+
+    private func pendingGradeSaveHolder() -> PendingGradeSaveHolder {
+        let id = ObjectIdentifier(self)
+        if let existing = Self.pendingGradeSaveHolders[id], existing.owner === self {
+            return existing
+        }
+        Self.pendingGradeSaveHolders = Self.pendingGradeSaveHolders.filter { $0.value.owner != nil }
+        let created = PendingGradeSaveHolder(owner: self)
+        Self.pendingGradeSaveHolders[id] = created
+        return created
+    }
+
     func saveColumnGrade(studentId: Int64, column: NotebookColumnDefinition, value: String) {
         cancelDebouncedColumnGradeIfMatching(studentId: studentId, columnId: column.id)
         applyOptimisticColumnGradeDraft(studentId: studentId, column: column, value: value)
@@ -130,9 +165,11 @@ extension KmpBridge {
             persistColumnGradeNow(studentId: studentId, column: column, value: value)
             return
         }
-        pendingDebouncedColumnGrade = (studentId, column, value)
-        columnGradeSaveDebounceTask?.cancel()
-        columnGradeSaveDebounceTask = Task { @MainActor [weak self] in
+        let holder = pendingGradeSaveHolder()
+        let key = PendingGradeCellKey(studentId: studentId, columnId: column.id)
+        holder.queue.enqueue(studentId: studentId, columnId: column.id, column: column, value: value)
+        holder.tasksByKey[key]?.cancel()
+        holder.tasksByKey[key] = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: NotebookColumnGradeSave.debounceNanoseconds)
             guard !Task.isCancelled, let self else { return }
             self.flushPendingColumnGradeSave(studentId: studentId, columnId: column.id)
@@ -140,29 +177,34 @@ extension KmpBridge {
     }
 
     func flushPendingColumnGradeSave(studentId: Int64, columnId: String? = nil) {
-        columnGradeSaveDebounceTask?.cancel()
-        columnGradeSaveDebounceTask = nil
-        guard let pending = pendingDebouncedColumnGrade else {
-            return
+        let holder = pendingGradeSaveHolder()
+        let entries = holder.queue.takeMatching(studentId: studentId, columnId: columnId)
+        for entry in entries {
+            let key = PendingGradeCellKey(studentId: entry.studentId, columnId: entry.columnId)
+            holder.tasksByKey.removeValue(forKey: key)?.cancel()
+            persistColumnGradeNow(studentId: entry.studentId, column: entry.column, value: entry.value)
         }
-        guard pending.studentId == studentId else {
-            return
-        }
-        if let columnId, pending.column.id != columnId {
-            return
-        }
-        pendingDebouncedColumnGrade = nil
-        persistColumnGradeNow(studentId: pending.studentId, column: pending.column, value: pending.value)
     }
 
-    /// Vacía el borrador pendiente sin filtrar por celda (segundo plano o cambio de clase).
+    /// Vacía todos los borradores pendientes en orden (segundo plano o cambio de clase).
     func flushAnyPendingColumnGradeSave() {
-        guard let pending = pendingDebouncedColumnGrade else {
-            columnGradeSaveDebounceTask?.cancel()
-            columnGradeSaveDebounceTask = nil
-            return
+        let holder = pendingGradeSaveHolder()
+        let entries = holder.queue.takeAll()
+        for task in holder.tasksByKey.values {
+            task.cancel()
         }
-        flushPendingColumnGradeSave(studentId: pending.studentId, columnId: pending.column.id)
+        holder.tasksByKey.removeAll()
+        for entry in entries {
+            persistColumnGradeNow(studentId: entry.studentId, column: entry.column, value: entry.value)
+        }
+    }
+
+    func cancelAllPendingColumnGradeSaves() {
+        let id = ObjectIdentifier(self)
+        Self.pendingGradeSaveHolders[id]?.cancelAll()
+        columnGradeSaveDebounceTask?.cancel()
+        columnGradeSaveDebounceTask = nil
+        pendingDebouncedColumnGrade = nil
     }
 
     private func applyOptimisticColumnGradeDraft(
@@ -193,12 +235,10 @@ extension KmpBridge {
     }
 
     private func cancelDebouncedColumnGradeIfMatching(studentId: Int64, columnId: String) {
-        guard let pending = pendingDebouncedColumnGrade,
-              pending.studentId == studentId,
-              pending.column.id == columnId else { return }
-        columnGradeSaveDebounceTask?.cancel()
-        columnGradeSaveDebounceTask = nil
-        pendingDebouncedColumnGrade = nil
+        let holder = pendingGradeSaveHolder()
+        let key = PendingGradeCellKey(studentId: studentId, columnId: columnId)
+        holder.tasksByKey.removeValue(forKey: key)?.cancel()
+        holder.queue.cancel(studentId: studentId, columnId: columnId)
     }
 
     func saveNotebook() {

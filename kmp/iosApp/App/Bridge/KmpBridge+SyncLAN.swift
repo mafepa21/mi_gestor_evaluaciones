@@ -5007,9 +5007,7 @@ extension KmpBridge {
         workGroupSyncDebounceTask = nil
         pendingGradeSnapshotTask?.cancel()
         pendingGradeSnapshotTask = nil
-        columnGradeSaveDebounceTask?.cancel()
-        columnGradeSaveDebounceTask = nil
-        pendingDebouncedColumnGrade = nil
+        cancelAllPendingColumnGradeSaves()
         postSyncRefreshTask?.cancel()
         postSyncRefreshTask = nil
         syncEventListener.stop()

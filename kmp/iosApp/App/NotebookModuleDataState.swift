@@ -33,6 +33,88 @@ enum NotebookColumnGradeSave {
     }
 }
 
+/// Cola por celda para notas pendientes de guardado con debounce.
+/// Permite editar varias celdas dentro de la ventana de 250 ms sin que una pise a otra.
+struct NotebookPendingGradeSaveQueue<Column> {
+    struct CellKey: Hashable {
+        let studentId: Int64
+        let columnId: String
+    }
+
+    struct Entry {
+        let studentId: Int64
+        let columnId: String
+        let column: Column
+        let value: String
+    }
+
+    private var entriesByKey: [CellKey: Entry] = [:]
+    private var insertionOrder: [CellKey] = []
+
+    var isEmpty: Bool { entriesByKey.isEmpty }
+    var count: Int { entriesByKey.count }
+
+    mutating func enqueue(
+        studentId: Int64,
+        columnId: String,
+        column: Column,
+        value: String
+    ) {
+        let key = CellKey(studentId: studentId, columnId: columnId)
+        if entriesByKey[key] == nil {
+            insertionOrder.append(key)
+        }
+        entriesByKey[key] = Entry(
+            studentId: studentId,
+            columnId: columnId,
+            column: column,
+            value: value
+        )
+    }
+
+    mutating func take(studentId: Int64, columnId: String) -> Entry? {
+        let key = CellKey(studentId: studentId, columnId: columnId)
+        guard let entry = entriesByKey.removeValue(forKey: key) else { return nil }
+        insertionOrder.removeAll { $0 == key }
+        return entry
+    }
+
+    mutating func takeMatching(studentId: Int64, columnId: String?) -> [Entry] {
+        if let columnId {
+            return take(studentId: studentId, columnId: columnId).map { [$0] } ?? []
+        }
+        var matched: [Entry] = []
+        var remaining: [CellKey] = []
+        remaining.reserveCapacity(insertionOrder.count)
+        for key in insertionOrder {
+            if key.studentId == studentId, let entry = entriesByKey.removeValue(forKey: key) {
+                matched.append(entry)
+            } else if entriesByKey[key] != nil {
+                remaining.append(key)
+            }
+        }
+        insertionOrder = remaining
+        return matched
+    }
+
+    mutating func takeAll() -> [Entry] {
+        let entries = insertionOrder.compactMap { entriesByKey[$0] }
+        entriesByKey.removeAll(keepingCapacity: false)
+        insertionOrder.removeAll(keepingCapacity: false)
+        return entries
+    }
+
+    @discardableResult
+    mutating func cancel(studentId: Int64, columnId: String) -> Bool {
+        take(studentId: studentId, columnId: columnId) != nil
+    }
+
+    mutating func cancelAll() {
+        entriesByKey.removeAll(keepingCapacity: false)
+        insertionOrder.removeAll(keepingCapacity: false)
+    }
+}
+
 extension NotebookModuleView {
     func openInspectorForSelection(_ data: NotebookUiStateData) {
         if inspectorSelection != nil { return }

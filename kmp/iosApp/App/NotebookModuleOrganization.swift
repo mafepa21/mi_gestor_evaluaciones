@@ -486,7 +486,6 @@ extension NotebookModuleView {
                                         .lineLimit(2)
                                         .minimumScaleFactor(0.6)
                                         .layoutPriority(1)
-                                    riskBadge(for: item.student.id)
                                     supportMeasureBadge(for: item.student.id)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -590,14 +589,9 @@ extension NotebookModuleView {
     }
 
     /// Lectura de VoiceOver de la celda Nombre: nombre + avisos que en pantalla
-    /// solo son iconos o color (riesgo, medida de apoyo, lesión).
+    /// solo son iconos o color (medida de apoyo, lesión).
     func studentNameAccessibilityLabel(for student: Student) -> String {
         var parts = ["\(student.firstName) \(student.lastName)"]
-        switch riskLevelCache[student.id] {
-        case .atencionPrioritaria: parts.append("atención prioritaria")
-        case .atencionPuntual: parts.append("atención puntual")
-        case .seguimientoNormal, .none: break
-        }
         if activeSupportMeasureStudentIds.contains(student.id) {
             parts.append("medida de apoyo activa")
         }
@@ -605,24 +599,6 @@ extension NotebookModuleView {
             parts.append("seguimiento físico")
         }
         return parts.joined(separator: ", ")
-    }
-
-    @ViewBuilder
-    func riskBadge(for studentId: Int64) -> some View {
-        switch riskLevelCache[studentId] {
-        case .atencionPrioritaria:
-            Image(systemName: "exclamationmark.circle.fill")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(.orange)
-                .help("Atención prioritaria")
-        case .atencionPuntual:
-            Image(systemName: "exclamationmark.circle")
-                .font(.caption2.weight(.bold))
-                .foregroundStyle(NotebookStyle.warningTint)
-                .help("Atención puntual")
-        case .seguimientoNormal, .none:
-            EmptyView()
-        }
     }
 
     @ViewBuilder

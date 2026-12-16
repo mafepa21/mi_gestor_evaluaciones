@@ -459,47 +459,4 @@ extension NotebookModuleView {
         return "\(classKey)|\(tabKey)|\(groupKey)|\(surfaceMode.rawValue)|\(managedColumnCount)|\(filteredRows(data: data).count)|\(inspectorAvailable)|\(isInspectorPresented)|\(isQuickKeypadPresented)|\(undoStack.count)|\(isAttendanceQuickMode)"
     }
 
-    var notebookRiskRefreshKey: String {
-        guard let data = bridge.notebookState as? NotebookUiStateData else {
-            return "empty|\(selectedClassId ?? -1)"
-        }
-        let rows = filteredRows(data: data)
-        return "\(selectedClassId ?? -1)|\(selectedGroupId ?? -1)|\(bridge.selectedNotebookTabId ?? "all")|\(rows.map { String($0.student.id) }.joined(separator: ","))"
-    }
-
-    @MainActor
-    func precomputeRiskLevelsForVisibleRows() async {
-        guard !isPrecomputingRiskLevels,
-              let classId = selectedClassId,
-              let data = bridge.notebookState as? NotebookUiStateData
-        else { return }
-        let rows = filteredRows(data: data)
-        guard !rows.isEmpty else {
-            riskLevelCache = [:]
-            riskComputationKey = nil
-            return
-        }
-        let key = notebookRiskRefreshKey
-        guard riskComputationKey != key else { return }
-        riskComputationKey = key
-        isPrecomputingRiskLevels = true
-        defer { isPrecomputingRiskLevels = false }
-
-        var nextCache = riskLevelCache.filter { cached in
-            rows.contains { $0.student.id == cached.key }
-        }
-
-        for item in rows where nextCache[item.student.id] == nil {
-            if Task.isCancelled { return }
-            do {
-                let profile = try await bridge.loadStudentProfile(studentId: item.student.id, classId: classId)
-                nextCache[item.student.id] = StudentRiskEvidenceBuilder.classify(profile: profile)
-            } catch {
-                nextCache[item.student.id] = .seguimientoNormal
-            }
-            await Task.yield()
-        }
-        riskLevelCache = nextCache
-    }
-
 }

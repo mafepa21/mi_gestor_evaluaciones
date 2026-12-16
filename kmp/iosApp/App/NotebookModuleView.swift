@@ -152,15 +152,12 @@ struct NotebookModuleView: View {
     @State var auditObservationTask: Task<Void, Never>? = nil
     @State var toolbarSyncTask: Task<Void, Never>? = nil
     @State var lastToolbarStateKey: String? = nil
-    @State var riskLevelCache: [Int64: RiskLevel] = [:]
     /// Referencia al estado vigente para la navegación con teclado: las celdas no capturan arrays viejos.
     @State var gridNavigationContext = NotebookGridNavigationContext()
     @State var gridScrollProxy = NotebookGridScrollProxy()
     @State var signalsRefreshTask: Task<Void, Never>?
     @State var learningSituationsTask: Task<Void, Never>?
     @State var navigationFocusWorkItem: DispatchWorkItem?
-    @State var riskComputationKey: String?
-    @State var isPrecomputingRiskLevels = false
     @AppStorage("notebook.fixedZoneWidth") var fixedZoneWidthStored = 240.0
     @State var isDraggingFixedZoneDivider = false
     /// La tabla se monta en la vuelta siguiente a la del resto del Cuaderno: así la
@@ -314,9 +311,6 @@ struct NotebookModuleView: View {
         seatPositions = [:]
         seatingGradingColumnId = nil
         activeSupportMeasureStudentIds = []
-        riskLevelCache = [:]
-        riskComputationKey = nil
-        isPrecomputingRiskLevels = false
 
         formulaDraft = ""
         expandedEmptyCategoryIds = []

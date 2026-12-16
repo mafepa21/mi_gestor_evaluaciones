@@ -558,9 +558,6 @@ extension NotebookModuleView {
             }
             .appOnChange(of: selectedGroupId) { _ in
                 scheduleToolbarStateSyncIfLoaded()
-                Task { @MainActor in
-                    riskComputationKey = nil
-                }
             }
             .appOnChange(of: inspectorSelection) { _ in
                 scheduleToolbarStateSyncIfLoaded()
@@ -568,7 +565,6 @@ extension NotebookModuleView {
             .appOnChange(of: notebookLoadedStateKey) { _ in
                 Task { @MainActor in
                     restoreSeatPositions()
-                    riskComputationKey = nil
                 }
                 scheduleToolbarStateSyncIfLoaded()
             }

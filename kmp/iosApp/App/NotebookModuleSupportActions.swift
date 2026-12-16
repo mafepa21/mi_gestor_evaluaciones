@@ -275,7 +275,6 @@ extension NotebookModuleView {
         base.combine(highlightedCategoryId)
         base.combine(navigationDirectionRaw)
         let baseDigest = base.finalize()
-        let risks = riskLevelCache
         let supportIds = activeSupportMeasureStudentIds
         let injuries = localInjuryStatuses
         let attendance = todayAttendanceByStudentId
@@ -287,7 +286,6 @@ extension NotebookModuleView {
             if let bounds = rangeBounds, index >= bounds.lower, index <= bounds.upper {
                 hasher.combine(bounds.columnId)
             }
-            hasher.combine(risks[studentId]?.rawValue)
             hasher.combine(supportIds.contains(studentId))
             hasher.combine(injuries[studentId] ?? item.student.isInjured)
             hasher.combine(attendance[studentId])

@@ -197,11 +197,18 @@ private struct RubricStopwatchPanel: View {
 
     @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 40
     @State private var startedAt: Date?
+    @State private var penaltyCount = 0
+    @State private var lastRecordedSeconds: Double?
     @State private var pendingSeconds: Double?
     @State private var confirmingClear = false
     @State private var teamPrompt: TeamPrompt?
     @State private var isApplyingToTeam = false
     @State private var teamResult: TeamResult?
+
+    private static let penaltyStepSeconds: Double = 10
+
+    private var penaltySeconds: Double { Double(penaltyCount) * Self.penaltyStepSeconds }
+    private var supportsPenalties: Bool { timing.lowerIsBetter }
 
     private struct TeamPrompt {
         let seconds: Double
@@ -230,7 +237,10 @@ private struct RubricStopwatchPanel: View {
                 Button("Usar \(Self.format(pendingSeconds))") { record(pendingSeconds) }
             }
             if let measuredSeconds {
-                Button("Mantener \(Self.format(measuredSeconds))", role: .cancel) { pendingSeconds = nil }
+                Button("Mantener \(Self.format(measuredSeconds))", role: .cancel) {
+                    pendingSeconds = nil
+                    penaltyCount = 0
+                }
             }
         } message: {
             if let measuredSeconds {
@@ -238,7 +248,11 @@ private struct RubricStopwatchPanel: View {
             }
         }
         .confirmationDialog("¿Borrar el tiempo?", isPresented: $confirmingClear, titleVisibility: .visible) {
-            Button("Borrar tiempo", role: .destructive, action: onClear)
+            Button("Borrar tiempo", role: .destructive) {
+                penaltyCount = 0
+                lastRecordedSeconds = nil
+                onClear()
+            }
         } message: {
             Text("El nivel elegido se queda; puedes cambiarlo a mano.")
         }
@@ -258,7 +272,13 @@ private struct RubricStopwatchPanel: View {
                 Text(teamPromptMessage(teamPrompt))
             }
         }
-        .appOnChange(of: measuredSeconds) { _ in teamResult = nil }
+        .appOnChange(of: measuredSeconds) { newValue in
+            teamResult = nil
+            if newValue != lastRecordedSeconds {
+                penaltyCount = 0
+                lastRecordedSeconds = newValue
+            }
+        }
     }
 
     private var selectedLevelName: String? {
@@ -369,7 +389,7 @@ private struct RubricStopwatchPanel: View {
     }
 
     private var clock: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             TimelineView(.periodic(from: .now, by: 0.1)) { context in
                 Text(Self.format(displayedSeconds(at: context.date), compact: false))
                     .font(.system(size: clockSize, weight: .bold, design: .rounded))
@@ -381,7 +401,7 @@ private struct RubricStopwatchPanel: View {
             .accessibilityLabel("Cronómetro")
             .accessibilityValue(measuredSeconds.map { Self.format($0) } ?? "sin tiempo")
 
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 Button(isRunning ? "Parar" : (measuredSeconds == nil ? "Empezar" : "Repetir"),
                        systemImage: isRunning ? "stop.fill" : "play.fill") {
                     isRunning ? stop() : start()
@@ -389,22 +409,69 @@ private struct RubricStopwatchPanel: View {
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.space, modifiers: [])
 
+                if isRunning, supportsPenalties {
+                    Button("+10 s", systemImage: "flag.fill", action: addPenalty)
+                        .buttonStyle(.bordered)
+                        .tint(.orange)
+                        .accessibilityLabel("Añadir penalización de 10 segundos")
+                }
+
                 if measuredSeconds != nil, !isRunning {
                     Button("Borrar", systemImage: "trash") { confirmingClear = true }
                         .buttonStyle(.bordered)
-                        .padding(.leading, 8)
                 }
             }
             .controlSize(.large)
 
+            penaltyControl
+
             teamControl
         }
-        .padding(14)
+        .padding(16)
         .frame(minWidth: 220)
         .background(
             RoundedRectangle(cornerRadius: RubricsStyle.rowRadius, style: .continuous)
                 .fill(Color.secondary.opacity(0.08))
         )
+    }
+
+    @ViewBuilder
+    private var penaltyControl: some View {
+        if supportsPenalties {
+            if isRunning, penaltyCount > 0 {
+                HStack(spacing: 8) {
+                    Label("+\(Int(penaltySeconds)) s (\(penaltyCount))", systemImage: "flag.fill")
+                        .font(.footnote.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.orange)
+                    Button("−10 s", action: undoPenalty)
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .accessibilityLabel("Quitar última penalización de 10 segundos")
+                }
+            } else if !isRunning, let measuredSeconds {
+                HStack(spacing: 8) {
+                    Button("+10 s", systemImage: "flag.fill", action: addPenalty)
+                        .buttonStyle(.bordered)
+                        .tint(.orange)
+                        .controlSize(.small)
+                        .accessibilityLabel("Añadir penalización de 10 segundos al tiempo")
+
+                    if penaltyCount > 0 {
+                        Text("+\(Int(penaltySeconds)) s (\(penaltyCount))")
+                            .font(.footnote.weight(.semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.orange)
+                        if measuredSeconds >= Self.penaltyStepSeconds {
+                            Button("−10 s", action: undoPenalty)
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .accessibilityLabel("Quitar 10 segundos de penalización")
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Los cortes en lenguaje llano, de más a menos nivel; el que toca va marcado.
@@ -450,17 +517,41 @@ private struct RubricStopwatchPanel: View {
     }
 
     private func displayedSeconds(at date: Date) -> Double {
-        if let startedAt { return date.timeIntervalSince(startedAt) }
+        if let startedAt { return date.timeIntervalSince(startedAt) + penaltySeconds }
         return measuredSeconds ?? 0
     }
 
     private func start() {
+        penaltyCount = 0
         startedAt = Date()
+    }
+
+    private func addPenalty() {
+        penaltyCount += 1
+        AppleInteractionFeedback.play(.warning)
+        if !isRunning, let measuredSeconds {
+            let updated = ((measuredSeconds + Self.penaltyStepSeconds) * 10).rounded() / 10
+            record(updated)
+        } else {
+            AccessibilityNotification.Announcement("Penalización añadida: más \(Int(penaltySeconds)) segundos").post()
+        }
+    }
+
+    private func undoPenalty() {
+        guard penaltyCount > 0 else { return }
+        penaltyCount -= 1
+        AppleInteractionFeedback.play(.selection)
+        if !isRunning, let measuredSeconds {
+            let updated = max(0, ((measuredSeconds - Self.penaltyStepSeconds) * 10).rounded() / 10)
+            record(updated)
+        } else {
+            AccessibilityNotification.Announcement("Penalización retirada").post()
+        }
     }
 
     private func stop() {
         guard let startedAt else { return }
-        let seconds = (Date().timeIntervalSince(startedAt) * 10).rounded() / 10
+        let seconds = ((Date().timeIntervalSince(startedAt) + penaltySeconds) * 10).rounded() / 10
         self.startedAt = nil
         if let measuredSeconds, measuredSeconds != seconds {
             pendingSeconds = seconds
@@ -471,6 +562,7 @@ private struct RubricStopwatchPanel: View {
 
     private func record(_ seconds: Double) {
         pendingSeconds = nil
+        lastRecordedSeconds = seconds
         onMeasure(seconds)
         AccessibilityNotification.Announcement("\(Self.format(seconds))").post()
     }

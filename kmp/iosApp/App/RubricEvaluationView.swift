@@ -778,7 +778,15 @@ struct RubricEvaluationView: View {
                             onClearMeasure: {
                                 bridge.rubricEvaluationViewModel.clearMeasurement(criterionId: criterionId)
                             },
-                            teamTiming: teamTiming(for: criterion.criterion)
+                            teamTiming: teamTiming(for: criterion.criterion),
+                            onEditTiming: criterion.criterion.timingConfig != nil ? { newTimingConfig in
+                                await bridge.updateRubricCriterionTimingLive(
+                                    rubricId: rubric.rubric.id,
+                                    criterionId: criterionId,
+                                    visualKey: criterion.criterion.visualKey,
+                                    timingConfig: newTimingConfig
+                                )
+                            } : nil
                         )
                         .id(criterionId)
                     } else {

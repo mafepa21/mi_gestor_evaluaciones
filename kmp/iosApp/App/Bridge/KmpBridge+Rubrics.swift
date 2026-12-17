@@ -257,6 +257,112 @@ extension KmpBridge {
         return result
     }
 
+    /// Actualiza los cortes de tiempo de un criterio desde la propia evaluación,
+    /// los sincroniza por Sync LAN y recarga la rúbrica conservando las selecciones
+    /// sin guardar (recalculando el nivel del criterio si ya tiene tiempo medido).
+    @MainActor
+    func updateRubricCriterionTimingLive(
+        rubricId: Int64,
+        criterionId: Int64,
+        visualKey: String?,
+        timingConfig: String
+    ) async -> Bool {
+        do {
+            try await container.rubricsRepository.saveCriterionPresentation(
+                criterionId: criterionId,
+                visualKey: visualKey,
+                timingConfig: timingConfig
+            )
+            if let detail = try await container.rubricsRepository.getRubricDetail(rubricId: rubricId) {
+                let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+                let syncedCriteria: [[String: Any]] = detail.criteria.map { item in
+                    let syncedLevels: [[String: Any]] = item.levels.map { level in
+                        [
+                            "id": level.id,
+                            "name": level.name,
+                            "points": Int(level.points),
+                            "description": level.description_ ?? "",
+                            "order": Int(level.order)
+                        ]
+                    }
+                    return [
+                        "id": item.criterion.id,
+                        "description": item.criterion.description_,
+                        "weight": item.criterion.weight,
+                        "order": Int(item.criterion.order),
+                        "levels": syncedLevels,
+                        "visualKey": item.criterion.visualKey ?? NSNull(),
+                        "timingConfig": item.criterion.timingConfig ?? NSNull()
+                    ]
+                }
+                enqueueLocalChange(
+                    entity: "rubric_bundle",
+                    id: "\(rubricId)",
+                    updatedAtEpochMs: nowMs,
+                    payload: [
+                        "rubricId": rubricId,
+                        "editingRubricId": rubricId,
+                        "name": detail.rubric.name,
+                        "description": detail.rubric.description_ ?? NSNull(),
+                        "classId": detail.rubric.classId ?? NSNull(),
+                        "teachingUnitId": detail.rubric.teachingUnitId ?? NSNull(),
+                        "criteria": syncedCriteria
+                    ]
+                )
+            }
+            try? await refreshRubrics()
+
+            let current = rubricEvaluationState
+            let savedLevels = RubricEvaluationView.levelsById(current.selectedLevels)
+            var savedMeasured: [Int64: Double] = [:]
+            for (rawKey, rawValue) in (current.measuredValues as NSDictionary) {
+                if let key = rawKey as? NSNumber, let value = rawValue as? NSNumber {
+                    savedMeasured[key.int64Value] = value.doubleValue
+                }
+            }
+            let savedNotes = current.notes
+
+            if let columnId = current.columnId, !columnId.isEmpty {
+                rubricEvaluationViewModel.loadForNotebookCell(
+                    studentId: current.studentId,
+                    columnId: columnId,
+                    rubricId: rubricId,
+                    evaluationId: current.evaluationId
+                )
+            } else {
+                rubricEvaluationViewModel.loadEvaluation(
+                    studentId: current.studentId,
+                    evaluationId: current.evaluationId,
+                    rubricId: rubricId
+                )
+            }
+
+            // Esperamos de forma acotada a que el ViewModel publique el nuevo timingConfig.
+            for _ in 0..<80 {
+                let state = rubricEvaluationState
+                let updated = state.rubricDetail?.criteria.first { $0.criterion.id == criterionId }?.criterion.timingConfig
+                if !state.isLoading, updated == timingConfig { break }
+                try? await Task.sleep(nanoseconds: 25_000_000)
+            }
+
+            if savedNotes != rubricEvaluationState.notes {
+                rubricEvaluationViewModel.updateNotes(notes: savedNotes)
+            }
+            for (cid, levelId) in savedLevels where cid != criterionId {
+                rubricEvaluationViewModel.selectLevel(criterionId: cid, levelId: levelId)
+            }
+            for (cid, seconds) in savedMeasured {
+                _ = rubricEvaluationViewModel.recordMeasurement(criterionId: cid, seconds: seconds)
+            }
+            if savedMeasured[criterionId] == nil, let levelId = savedLevels[criterionId] {
+                rubricEvaluationViewModel.selectLevel(criterionId: criterionId, levelId: levelId)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
     /// Pone el tiempo (y su nivel) a esos alumnos y lo guarda ya. Devuelve los que fallaron.
     func applyRubricMeasurementToTeam(criterionId: Int64, seconds: Double, studentIds: [Int64]) async -> [Int64] {
         let failed: [Int64] = await withCheckedContinuation { continuation in

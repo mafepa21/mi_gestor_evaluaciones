@@ -1,6 +1,75 @@
 import SwiftUI
 import MiGestorKit
 
+/// Formato y lectura de tiempos para cortes de cronómetro de rúbrica.
+/// Acepta tanto `m:ss` (p. ej. `7:30`, `10:30,5`) como segundos sueltos (`450`, `12,5`).
+enum RubricTimingFormat {
+    static func parse(_ raw: String) -> Double? {
+        let cleaned = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .replacingOccurrences(of: " s", with: "")
+            .replacingOccurrences(of: "s", with: "")
+            .replacingOccurrences(of: ",", with: ".")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        if cleaned.contains(":") {
+            let parts = cleaned.split(separator: ":", omittingEmptySubsequences: false)
+            guard parts.count == 2,
+                  let minutes = Int(parts[0]), minutes >= 0,
+                  let seconds = Double(parts[1]), seconds >= 0, seconds < 60 else {
+                return nil
+            }
+            return ((Double(minutes) * 60 + seconds) * 10).rounded() / 10
+        }
+        guard let seconds = Double(cleaned), seconds >= 0 else { return nil }
+        return (seconds * 10).rounded() / 10
+    }
+
+    /// Texto editable en campos de corte: `7:30` si es ≥ 60 s, `12` si es < 60 s.
+    static func inputText(_ seconds: Double) -> String {
+        let rounded = max(0, (seconds * 10).rounded() / 10)
+        if rounded >= 60 {
+            let totalTenths = Int((rounded * 10).rounded())
+            let mins = totalTenths / 600
+            let secs = (totalTenths / 10) % 60
+            let tenths = totalTenths % 10
+            return tenths == 0
+                ? String(format: "%d:%02d", mins, secs)
+                : String(format: "%d:%02d,%d", mins, secs, tenths)
+        }
+        return rounded.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "es_ES")))
+    }
+
+    /// Texto legible en etiquetas y vista previa: `7:30` si es ≥ 60 s, `12 s` si es < 60 s.
+    static func display(_ seconds: Double) -> String {
+        let text = inputText(seconds)
+        return seconds >= 60 ? text : "\(text) s"
+    }
+
+    /// Rango en lenguaje llano para un nivel ordenado de menos (0) a más puntos.
+    static func rangeText(rank: Int, timing: RubricTiming) -> String {
+        let cuts = timing.cuts.map { $0.doubleValue }
+        let index = timing.lowerIsBetter ? cuts.count - rank : rank
+        let low = index > 0 ? cuts[index - 1] : nil
+        let high = index < cuts.count ? cuts[index] : nil
+        switch (low, high) {
+        case let (nil, high?): return "menos de \(display(high))"
+        case let (low?, nil): return "\(display(low)) o más"
+        case let (low?, high?): return "de \(display(low)) a \(display(high))"
+        default: return ""
+        }
+    }
+
+    /// Paso recomendado para los botones + / − según la escala de los cortes.
+    static func step(for cuts: [Double]) -> Double {
+        let maxCut = cuts.max() ?? 0
+        if maxCut >= 120 { return 15 }
+        if maxCut >= 30 { return 5 }
+        return 1
+    }
+}
+
 /// Botón del editor de rúbricas para dar a un criterio dibujos por nivel
 /// y/o cronómetro. Abre un popover con el selector de dibujos y los cortes.
 struct RubricCriterionPresentationButton: View {
@@ -56,7 +125,7 @@ private struct RubricCriterionPresentationEditor: View {
         self.onChange = onChange
         let timing = RubricTiming.companion.parse(raw: timingConfig)
         let cutCount = max(levelCount - 1, 1)
-        let cuts = timing?.cuts.map { RubricCriterionPresentationEditor.text($0.doubleValue) } ?? []
+        let cuts = timing?.cuts.map { RubricTimingFormat.inputText($0.doubleValue) } ?? []
         _visualKey = State(initialValue: RubricVisuals.isKnown(visualKey) ? visualKey ?? "" : "")
         _usesTimer = State(initialValue: timing != nil)
         _lowerIsBetter = State(initialValue: timing?.lowerIsBetter ?? true)
@@ -64,14 +133,10 @@ private struct RubricCriterionPresentationEditor: View {
         storedCutsMismatch = timing != nil && cuts.count != cutCount
     }
 
-    private static func text(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(0...1)).locale(Locale(identifier: "es_ES")))
-    }
-
     /// Cortes válidos (números y de menor a mayor) en el formato de `RubricTiming`.
     private var timingConfig: String? {
         guard usesTimer else { return nil }
-        let values = cutTexts.compactMap { Double($0.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)) }
+        let values = cutTexts.compactMap { RubricTimingFormat.parse($0) }
         guard values.count == cutTexts.count, !values.isEmpty, zip(values, values.dropFirst()).allSatisfy({ $0 < $1 }) else { return nil }
         return RubricTiming(lowerIsBetter: lowerIsBetter, cuts: values.map { KotlinDouble(value: $0) }).serialize()
     }
@@ -108,11 +173,12 @@ private struct RubricCriterionPresentationEditor: View {
                     }
                     .pickerStyle(.segmented)
                     ForEach(cutTexts.indices, id: \.self) { index in
-                        LabeledContent("Corte \(index + 1) (s)") {
-                            TextField("0", text: $cutTexts[index])
+                        LabeledContent("Corte \(index + 1)") {
+                            TextField("7:30 o 12", text: $cutTexts[index])
                                 .multilineTextAlignment(.trailing)
+                                .monospacedDigit()
                                 #if os(iOS)
-                                .keyboardType(.decimalPad)
+                                .keyboardType(.numbersAndPunctuation)
                                 #endif
                         }
                     }
@@ -124,10 +190,10 @@ private struct RubricCriterionPresentationEditor: View {
                     Text("Los cortes guardados eran para otro número de niveles. Revísalos: hacen falta \(cutTexts.count).")
                         .foregroundStyle(.orange)
                 } else if cutsAreInvalid {
-                    Text("Escribe los cortes de menor a mayor, por ejemplo 10, 12 y 15.")
+                    Text("Escribe los cortes de menor a mayor, en m:ss (7:30) o segundos (450).")
                         .foregroundStyle(.orange)
                 } else if usesTimer {
-                    Text("Al parar el cronómetro, la app pone el nivel. Puedes cambiarlo a mano.")
+                    Text("Acepta m:ss (7:30) o segundos (450). Al parar el cronómetro, la app pone el nivel.")
                 }
             }
         }
@@ -141,5 +207,191 @@ private struct RubricCriterionPresentationEditor: View {
     private func save() {
         if cutsAreInvalid { return }
         onChange(visualKey.isEmpty ? nil : visualKey, timingConfig)
+    }
+}
+
+/// Editor rápido de cortes de tiempo desde la propia evaluación de la rúbrica.
+/// Permite ajustar cada corte en `m:ss` o segundos con vista previa en vivo por nivel.
+struct RubricTimingCutsEditorSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let criterionTitle: String
+    /// Niveles ordenados de menos (0) a más puntos.
+    let levels: [RubricLevel]
+    let currentMeasuredSeconds: Double?
+    let onSave: (String) async -> Bool
+
+    @State private var lowerIsBetter: Bool
+    @State private var cutTexts: [String]
+    @State private var isSaving = false
+    @State private var saveError = false
+
+    init(
+        criterionTitle: String,
+        timing: RubricTiming,
+        levels: [RubricLevel],
+        currentMeasuredSeconds: Double?,
+        onSave: @escaping (String) async -> Bool
+    ) {
+        self.criterionTitle = criterionTitle
+        self.levels = levels
+        self.currentMeasuredSeconds = currentMeasuredSeconds
+        self.onSave = onSave
+        let cutCount = max(levels.count - 1, 1)
+        let existing = timing.cuts.map { RubricTimingFormat.inputText($0.doubleValue) }
+        _lowerIsBetter = State(initialValue: timing.lowerIsBetter)
+        _cutTexts = State(initialValue: Array((existing + Array(repeating: "", count: cutCount)).prefix(cutCount)))
+    }
+
+    private var parsedValues: [Double] {
+        cutTexts.compactMap { RubricTimingFormat.parse($0) }
+    }
+
+    private var previewTiming: RubricTiming? {
+        guard parsedValues.count == cutTexts.count,
+              !parsedValues.isEmpty,
+              zip(parsedValues, parsedValues.dropFirst()).allSatisfy({ $0 < $1 }) else {
+            return nil
+        }
+        return RubricTiming(lowerIsBetter: lowerIsBetter, cuts: parsedValues.map { KotlinDouble(value: $0) })
+    }
+
+    private var stepSeconds: Double {
+        RubricTimingFormat.step(for: parsedValues)
+    }
+
+    private var stepLabel: String {
+        stepSeconds == floor(stepSeconds) ? "\(Int(stepSeconds)) s" : "\(RubricTimingFormat.inputText(stepSeconds)) s"
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Mejor nota", selection: $lowerIsBetter) {
+                        Text("Menos tiempo").tag(true)
+                        Text("Más tiempo").tag(false)
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text(criterionTitle)
+                }
+
+                Section {
+                    ForEach(cutTexts.indices, id: \.self) { index in
+                        HStack(spacing: 8) {
+                            Text("Corte \(index + 1)")
+                                .font(.subheadline.weight(.medium))
+                            Spacer(minLength: 8)
+                            Button {
+                                nudge(index: index, delta: -stepSeconds)
+                            } label: {
+                                Image(systemName: "minus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Restar \(stepLabel) al corte \(index + 1)")
+
+                            TextField("7:30", text: $cutTexts[index])
+                                .multilineTextAlignment(.center)
+                                .monospacedDigit()
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 88)
+                                #if os(iOS)
+                                .keyboardType(.numbersAndPunctuation)
+                                #endif
+
+                            Button {
+                                nudge(index: index, delta: stepSeconds)
+                            } label: {
+                                Image(systemName: "plus.circle")
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Sumar \(stepLabel) al corte \(index + 1)")
+                        }
+                    }
+                } header: {
+                    Text("Tiempos de corte (m:ss o s)")
+                } footer: {
+                    if previewTiming == nil {
+                        Text("Escribe todos los cortes de menor a mayor (por ejemplo 7:30, 10:30 y 13:00).")
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("Los botones − / + ajustan en pasos de \(stepLabel). También puedes escribir directamente.")
+                    }
+                }
+
+                if let previewTiming {
+                    Section("Así quedan los niveles") {
+                        let matchedRank = currentMeasuredSeconds.map { Int(previewTiming.rankFor(value: $0)) }
+                        ForEach(Array(levels.enumerated().reversed()), id: \.element.id) { rank, level in
+                            HStack(spacing: 8) {
+                                Text(RubricsStyle.cleanLevelTitle(level.name))
+                                    .font(.subheadline.weight(.semibold))
+                                Spacer(minLength: 8)
+                                Text(RubricTimingFormat.rangeText(rank: rank, timing: previewTiming))
+                                    .font(.subheadline)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                                if matchedRank == rank {
+                                    Image(systemName: "checkmark.circle.fill")
+                                        .foregroundStyle(EvaluationDesign.success)
+                                        .accessibilityLabel("Nivel actual con estos cortes")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if saveError {
+                    Section {
+                        Label("No se pudieron guardar los tiempos. Inténtalo de nuevo.", systemImage: "exclamationmark.triangle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle("Ajustar tiempos")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancelar") { dismiss() }
+                        .disabled(isSaving)
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(isSaving ? "Guardando…" : "Guardar") {
+                        guard let config = previewTiming?.serialize() else { return }
+                        save(config)
+                    }
+                    .disabled(previewTiming == nil || isSaving)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 380, idealWidth: 420, minHeight: 420)
+        #endif
+    }
+
+    private func nudge(index: Int, delta: Double) {
+        let current = RubricTimingFormat.parse(cutTexts[index]) ?? 0
+        let updated = max(0, ((current + delta) * 10).rounded() / 10)
+        cutTexts[index] = RubricTimingFormat.inputText(updated)
+    }
+
+    private func save(_ config: String) {
+        saveError = false
+        isSaving = true
+        Task { @MainActor in
+            let ok = await onSave(config)
+            isSaving = false
+            if ok {
+                AppleInteractionFeedback.play(.success)
+                dismiss()
+            } else {
+                AppleInteractionFeedback.play(.warning)
+                saveError = true
+            }
+        }
     }
 }

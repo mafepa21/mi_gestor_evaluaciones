@@ -42,8 +42,11 @@ struct RubricVisualCriterionRow: View {
     var onClearMeasure: () -> Void = {}
     /// Solo en criterios con cronómetro y si el alumno está en un grupo de trabajo.
     var teamTiming: RubricTeamTiming? = nil
+    /// Permite ajustar los cortes de tiempo desde la propia evaluación.
+    var onEditTiming: ((String) async -> Bool)? = nil
 
     @State private var selectionTick = 0
+    @State private var isEditingTiming = false
 
     /// Niveles de menos a más puntos: el puesto elige el dibujo.
     private var rankedLevels: [RubricLevel] {
@@ -109,6 +112,18 @@ struct RubricVisualCriterionRow: View {
         .animation(uiFeatureFlags.interactionAnimation, value: selectedLevelId)
         .animation(uiFeatureFlags.interactionAnimation, value: isActive)
         .sensoryFeedback(.selection, trigger: selectionTick)
+        .sheet(isPresented: $isEditingTiming) {
+            if let timing, let onEditTiming {
+                RubricTimingCutsEditorSheet(
+                    criterionTitle: item.criterion.description_,
+                    timing: timing,
+                    levels: rankedLevels,
+                    currentMeasuredSeconds: measuredSeconds,
+                    onSave: onEditTiming
+                )
+                .presentationDetents([.medium, .large])
+            }
+        }
     }
 
     private var header: some View {
@@ -131,7 +146,18 @@ struct RubricVisualCriterionRow: View {
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Color.secondary.opacity(0.12)))
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 8)
+            if timing != nil, onEditTiming != nil {
+                Button {
+                    isEditingTiming = true
+                } label: {
+                    Label("Ajustar tiempos", systemImage: "slider.horizontal.3")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .help("Cambiar los tiempos de corte de cada nivel")
+            }
         }
     }
 
@@ -503,17 +529,7 @@ private struct RubricStopwatchPanel: View {
     }
 
     private func rangeText(rank: Int) -> String {
-        let cuts = timing.cuts.map { $0.doubleValue }
-        // Puesto 0 = nivel más bajo. Con «menos es mejor», el más bajo es el más lento.
-        let index = timing.lowerIsBetter ? cuts.count - rank : rank
-        let low = index > 0 ? cuts[index - 1] : nil
-        let high = index < cuts.count ? cuts[index] : nil
-        switch (low, high) {
-        case let (nil, high?): return "menos de \(Self.number(high)) s"
-        case let (low?, nil): return "\(Self.number(low)) s o más"
-        case let (low?, high?): return "de \(Self.number(low)) a \(Self.number(high)) s"
-        default: return ""
-        }
+        RubricTimingFormat.rangeText(rank: rank, timing: timing)
     }
 
     private func displayedSeconds(at date: Date) -> Double {

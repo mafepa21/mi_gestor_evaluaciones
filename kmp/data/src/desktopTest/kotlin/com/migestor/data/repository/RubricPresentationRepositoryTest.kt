@@ -79,4 +79,31 @@ class RubricPresentationRepositoryTest {
         assertTrue("measured_value" in tableColumns(driver, "rubric_assessments"))
         assertEquals(1L, driver.scalarLong("SELECT COUNT(*) FROM rubric_criteria WHERE description = 'Slalom' AND visual_key IS NULL"))
     }
+
+    @Test
+    fun borrarValoracionesDeRubricaEliminaUnCriterioOTodoElAlumno() = runTest {
+        val container = newContainer()
+        val repo = container.rubricsRepository
+        val classId = container.classesRepository.saveClass(name = "4 ESO A", course = 4)
+        val studentId = container.studentsRepository.saveStudent(firstName = "Prueba", lastName = "Uno")
+        val evaluationId = container.evaluationsRepository.saveEvaluation(
+            classId = classId, code = "RUB-2", name = "Bádminton", type = "Rúbrica", weight = 1.0,
+        )
+        val rubricId = repo.saveRubric(name = "Bádminton")
+        val c1 = repo.saveCriterion(rubricId = rubricId, description = "Saque", weight = 1.0, order = 0)
+        val c2 = repo.saveCriterion(rubricId = rubricId, description = "Desplazamiento", weight = 1.0, order = 1)
+        val l1 = repo.saveLevel(criterionId = c1, name = "Bien", points = 3, order = 1)
+        val l2 = repo.saveLevel(criterionId = c2, name = "Bien", points = 3, order = 1)
+
+        repo.saveRubricAssessment(studentId, evaluationId, c1, l1, updatedAtEpochMs = 100L)
+        repo.saveRubricAssessment(studentId, evaluationId, c2, l2, updatedAtEpochMs = 100L)
+        assertEquals(2, repo.listRubricAssessments(studentId, evaluationId).size)
+
+        repo.deleteRubricAssessment(studentId, evaluationId, c1)
+        val remaining = repo.listRubricAssessments(studentId, evaluationId)
+        assertEquals(listOf(c2), remaining.map { it.criterionId })
+
+        repo.deleteRubricAssessmentsForStudent(studentId, evaluationId)
+        assertTrue(repo.listRubricAssessments(studentId, evaluationId).isEmpty())
+    }
 }

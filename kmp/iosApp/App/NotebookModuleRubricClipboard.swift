@@ -123,6 +123,68 @@ extension NotebookModuleView {
         )
     }
 
+    func clearRubricCells(in column: NotebookColumnDefinition, data: NotebookUiStateData) {
+        guard let evaluationId = column.evaluationId?.int64Value else {
+            showToast("Esta columna no tiene rúbrica asociada", style: .warning)
+            return
+        }
+        guard let selected = selectedNotebookCell(data: data) else { return }
+        var rows = selectedRangeRows(column: column, data: data)
+        if rows.isEmpty { rows = [selected.row] }
+        let classId = data.sheet.classId
+        let rubricId = column.rubricId?.int64Value ?? 0
+        Task { @MainActor in
+            let repo = bridge.container.rubricsRepository
+            var changes: [NotebookCellUndoChange] = []
+            var failed = 0
+            for row in rows {
+                let studentId = row.student.id
+                do {
+                    let previous = try await repo.listRubricAssessments(studentId: studentId, evaluationId: evaluationId)
+                    let hadDisplay = !displayValue(for: row, column: column).isEmpty
+                    guard !previous.isEmpty || hadDisplay else { continue }
+                    try await repo.deleteRubricAssessmentsForStudent(studentId: studentId, evaluationId: evaluationId)
+                    _ = try await bridge.container.notebookRepository.saveGrade(
+                        classId: classId,
+                        studentId: studentId,
+                        columnId: column.id,
+                        evaluationId: KotlinLong(value: evaluationId),
+                        value: nil
+                    )
+                    bridge.saveColumnGrade(studentId: studentId, column: column, value: "")
+                    try? await RubricEvaluationBus.shared.emit(
+                        event: RubricEvaluationSavedEvent(
+                            studentId: studentId,
+                            rubricId: rubricId,
+                            selectedLevels: [:],
+                            score: 0.0,
+                            columnId: column.id
+                        )
+                    )
+                    changes.append(NotebookCellUndoChange(
+                        studentId: studentId,
+                        column: column,
+                        previousValue: "",
+                        previousDisplayLabel: nil,
+                        rubricSnapshot: Dictionary(previous.map { ($0.criterionId, $0.levelId) }, uniquingKeysWith: { _, last in last })
+                    ))
+                    reloadNotebookRow(studentId)
+                } catch {
+                    failed += 1
+                }
+            }
+            if !changes.isEmpty {
+                recordCellUndoBatch(changes)
+                NotebookRefreshBus.shared.emitRefresh()
+            }
+            if failed > 0 {
+                showToast("Borradas \(changes.count) celdas. \(failed) no se pudieron borrar.", style: .warning)
+            } else if !changes.isEmpty {
+                showToast(changes.count == 1 ? "Celda borrada. ⌘Z para deshacer" : "Borradas \(changes.count) celdas. ⌘Z para deshacer")
+            }
+        }
+    }
+
     func restoreRubricSnapshots(_ changes: [NotebookCellUndoChange]) {
         guard let classId = (bridge.notebookState as? NotebookUiStateData)?.sheet.classId else { return }
         Task { @MainActor in
@@ -130,9 +192,31 @@ extension NotebookModuleView {
                 guard let snapshot = change.rubricSnapshot,
                       let evaluationId = change.column.evaluationId?.int64Value else { continue }
                 if snapshot.isEmpty {
-                    // No hay borrado de niveles sueltos: se vacía la nota de la celda.
+                    try? await bridge.container.rubricsRepository.deleteRubricAssessmentsForStudent(
+                        studentId: change.studentId,
+                        evaluationId: evaluationId
+                    )
+                    _ = try? await bridge.container.notebookRepository.saveGrade(
+                        classId: classId,
+                        studentId: change.studentId,
+                        columnId: change.column.id,
+                        evaluationId: KotlinLong(value: evaluationId),
+                        value: nil
+                    )
                     bridge.saveColumnGrade(studentId: change.studentId, column: change.column, value: "")
                 } else {
+                    if let existing = try? await bridge.container.rubricsRepository.listRubricAssessments(
+                        studentId: change.studentId,
+                        evaluationId: evaluationId
+                    ) {
+                        for item in existing where snapshot[item.criterionId] == nil {
+                            try? await bridge.container.rubricsRepository.deleteRubricAssessment(
+                                studentId: change.studentId,
+                                evaluationId: evaluationId,
+                                criterionId: item.criterionId
+                            )
+                        }
+                    }
                     try? await saveRubricLevels(snapshot, studentId: change.studentId, classId: classId, column: change.column, evaluationId: evaluationId)
                 }
                 reloadNotebookRow(change.studentId)

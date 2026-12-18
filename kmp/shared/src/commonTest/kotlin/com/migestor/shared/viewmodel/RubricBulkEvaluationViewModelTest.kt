@@ -189,6 +189,68 @@ class RubricBulkEvaluationViewModelTest {
     }
 
     @Test
+    fun `deselectLevel removes score when empty and saveAll clears grade to null`() = runTest {
+        val testRubricId = 1L
+        val studentId = 1L
+        val rubricDetail = RubricDetail(
+            rubric = Rubric(id = testRubricId, name = "Rubrica"),
+            criteria = listOf(
+                RubricCriterionWithLevels(
+                    criterion = RubricCriterion(id = 1, rubricId = testRubricId, description = "C1", weight = 1.0, order = 0),
+                    levels = listOf(
+                        RubricLevel(id = 11, criterionId = 1, name = "L1", points = 4, order = 1)
+                    )
+                )
+            )
+        )
+        val savedGrades = mutableListOf<Double?>()
+        var deletedAllCount = 0
+        val fakeNotebook = object : FakeRubricEvalNotebookRepository() {
+            override suspend fun listStudentsInClass(classId: Long): List<Student> =
+                listOf(Student(id = studentId, firstName = "Ana", lastName = "Lopez"))
+            override suspend fun saveGrade(classId: Long, studentId: Long, columnId: String, evaluationId: Long?, value: Double?): Long {
+                savedGrades += value
+                return 1L
+            }
+            override suspend fun upsertGrade(
+                classId: Long, studentId: Long, columnId: String, evaluationId: Long?,
+                numericValue: Double, rubricSelections: String?, evidence: String?,
+                createdAtEpochMs: Long, updatedAtEpochMs: Long, deviceId: String?, syncVersion: Long
+            ) {
+                savedGrades += numericValue
+            }
+        }
+        val fakeRubrics = object : FakeRubricEvalRubricsRepository() {
+            override suspend fun listRubrics(): List<RubricDetail> = listOf(rubricDetail)
+            override suspend fun listRubricAssessmentsForStudents(studentIds: List<Long>, evaluationId: Long): List<RubricAssessment> =
+                listOf(RubricAssessment(studentId, evaluationId, 1L, 11L))
+            override suspend fun deleteRubricAssessmentsForStudent(studentId: Long, evaluationId: Long) {
+                deletedAllCount += 1
+            }
+        }
+
+        val viewModel = RubricBulkEvaluationViewModel(
+            rubricsRepository = fakeRubrics,
+            studentsRepository = FakeRubricEvalStudentsRepository(),
+            notebookRepository = fakeNotebook,
+            gradesRepository = FakeRubricEvalGradesRepository(),
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+
+        viewModel.load(classId = 100L, evaluationId = 1L, rubricId = testRubricId, columnId = "col_eval1")
+        advanceUntilIdle()
+        assertEquals(10.0, viewModel.uiState.value.scores[studentId])
+
+        viewModel.deselectLevel(studentId, 1L)
+        assertEquals(null, viewModel.uiState.value.scores[studentId])
+        viewModel.saveAll()
+        advanceUntilIdle()
+
+        assertEquals(1, deletedAllCount)
+        assertEquals(listOf<Double?>(null), savedGrades)
+    }
+
+    @Test
     fun `load uses batch reads, keeps cell selections priority and does not grow with students`() = runTest {
         val rubricId = 1L
         val evaluationId = 10L

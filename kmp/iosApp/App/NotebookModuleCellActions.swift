@@ -340,6 +340,8 @@ extension NotebookModuleView {
             copySelectedCell(data: data)
         case .paste:
             pasteIntoSelectedCell(data: data)
+        case .clear:
+            clearOrBackspaceSelectedCell(data: data)
         case .move(let direction):
             moveKeyboardSelection(direction: direction, data: data)
         case .edit:
@@ -349,6 +351,15 @@ extension NotebookModuleView {
         case .type(let text):
             typeIntoSelectedGrade(text, data: data)
         }
+    }
+
+    private func clearOrBackspaceSelectedCell(data: NotebookUiStateData) {
+        if let captureId = keyboardCaptureCellId {
+            let shortened = String(NotebookKeyboardEditBuffer.text.dropLast())
+            NotebookKeyboardEditBuffer.replace(cellId: captureId, text: shortened)
+            return
+        }
+        clearSelectedCell(data: data)
     }
 
     func moveKeyboardSelection(direction: NotebookNavigationDirection, data: NotebookUiStateData) {

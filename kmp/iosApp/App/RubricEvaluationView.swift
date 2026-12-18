@@ -326,6 +326,12 @@ struct RubricEvaluationView: View {
 
     private func selectLevel(_ levelId: Int64, for criterion: RubricCriterionWithLevels, rubric: RubricDetail) {
         let criterionId = criterion.criterion.id
+        if currentLevels[criterionId] == levelId {
+            bridge.rubricEvaluationViewModel.deselectLevel(criterionId: criterionId)
+            activeCriterionId = criterionId
+            keysFocused = true
+            return
+        }
         bridge.rubricEvaluationViewModel.selectLevel(criterionId: criterionId, levelId: levelId)
         var answered = Set(currentLevels.keys)
         answered.insert(criterionId)
@@ -413,8 +419,9 @@ struct RubricEvaluationView: View {
                 )
         }
 
-        // Sin niveles elegidos no hay nada que guardar: evita crear una nota 0.0 falsa.
-        if state.selectedLevels.isEmpty {
+        // Sin niveles elegidos ni cambios pendientes no hay nada que guardar: evita escrituras vacías.
+        // Si se han desmarcado niveles que estaban guardados (`isDirty`), sí se guarda para vaciar la nota.
+        if state.selectedLevels.isEmpty && !isDirty {
             navigate()
             return
         }

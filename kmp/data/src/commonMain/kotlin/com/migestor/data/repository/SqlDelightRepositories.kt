@@ -1662,6 +1662,21 @@ class RubricsRepositorySqlDelight(
         db.appDatabaseQueries.updateRubricAssessmentMeasurement(measuredValue, studentId, evaluationId, criterionId)
     }
 
+    override suspend fun deleteRubricAssessment(
+        studentId: Long,
+        evaluationId: Long,
+        criterionId: Long,
+    ) = withContext(Dispatchers.Default) {
+        db.appDatabaseQueries.deleteRubricAssessment(studentId, evaluationId, criterionId)
+    }
+
+    override suspend fun deleteRubricAssessmentsForStudent(
+        studentId: Long,
+        evaluationId: Long,
+    ) = withContext(Dispatchers.Default) {
+        db.appDatabaseQueries.deleteRubricAssessmentsForStudent(studentId, evaluationId)
+    }
+
     override suspend fun listRubricAssessments(studentId: Long, evaluationId: Long): List<RubricAssessment> = withContext(Dispatchers.Default) {
         db.appDatabaseQueries.selectRubricAssessments(studentId, evaluationId).executeAsList().map {
             RubricAssessment(

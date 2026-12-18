@@ -647,6 +647,10 @@ extension KmpBridge {
         rubricBulkEvaluationViewModel.selectLevel(studentId: studentId, criterionId: criterionId, levelId: levelId)
     }
 
+    func bulkDeselectLevel(studentId: Int64, criterionId: Int64) {
+        rubricBulkEvaluationViewModel.deselectLevel(studentId: studentId, criterionId: criterionId)
+    }
+
     func bulkSelectLevelForStudents(studentIds: [Int64], criterionId: Int64, levelId: Int64) {
         rubricBulkEvaluationViewModel.selectLevelForStudents(
             studentIds: studentIds.map { KotlinLong(value: $0) },

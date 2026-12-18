@@ -141,6 +141,107 @@ class RubricEvaluationViewModelTest {
     }
 
     @Test
+    fun `deselectLevel removes criterion and saving empty clears grade to null and deletes assessments`() = runTest {
+        val rubricDetail = RubricDetail(
+            rubric = Rubric(id = testRubricId, name = "Test Rubric"),
+            criteria = listOf(
+                RubricCriterionWithLevels(
+                    criterion = RubricCriterion(id = 1, rubricId = testRubricId, description = "C1", weight = 1.0, order = 0),
+                    levels = listOf(
+                        RubricLevel(id = 11, criterionId = 1, name = "L1.1", points = 1, order = 1),
+                        RubricLevel(id = 12, criterionId = 1, name = "L1.2", points = 4, order = 2)
+                    )
+                ),
+                RubricCriterionWithLevels(
+                    criterion = RubricCriterion(id = 2, rubricId = testRubricId, description = "C2", weight = 1.0, order = 1),
+                    levels = listOf(
+                        RubricLevel(id = 21, criterionId = 2, name = "L2.1", points = 2, order = 1),
+                        RubricLevel(id = 22, criterionId = 2, name = "L2.2", points = 4, order = 2)
+                    )
+                )
+            )
+        )
+
+        val storedAssessments = mutableMapOf(1L to 12L, 2L to 21L)
+        val deletedCriteria = mutableListOf<Long>()
+        var deletedAllCount = 0
+        val savedGrades = mutableListOf<Double?>()
+
+        val fakeRubrics = object : FakeRubricEvalRubricsRepository() {
+            override suspend fun getRubricDetail(rubricId: Long): RubricDetail = rubricDetail
+            override suspend fun listRubricAssessments(studentId: Long, evaluationId: Long): List<RubricAssessment> =
+                storedAssessments.map { (cId, lId) -> RubricAssessment(studentId, evaluationId, cId, lId) }
+            override suspend fun saveRubricAssessment(
+                studentId: Long, evaluationId: Long, criterionId: Long, levelId: Long,
+                updatedAtEpochMs: Long, deviceId: String?, syncVersion: Long
+            ): Double? {
+                storedAssessments[criterionId] = levelId
+                return null
+            }
+            override suspend fun deleteRubricAssessment(studentId: Long, evaluationId: Long, criterionId: Long) {
+                storedAssessments.remove(criterionId)
+                deletedCriteria += criterionId
+            }
+            override suspend fun deleteRubricAssessmentsForStudent(studentId: Long, evaluationId: Long) {
+                storedAssessments.clear()
+                deletedAllCount += 1
+            }
+        }
+        val fakeStudents = object : FakeRubricEvalStudentsRepository() {
+            override suspend fun getStudent(studentId: Long): Student = Student(id = studentId, firstName = "Ana", lastName = "Test")
+        }
+        val fakeEvaluations = object : FakeRubricEvalEvaluationsRepository() {
+            override suspend fun getEvaluation(evaluationId: Long): Evaluation =
+                Evaluation(id = evaluationId, classId = 100L, code = "E1", name = "Eval 1", type = "RUBRIC", weight = 1.0)
+        }
+        val fakeNotebook = object : FakeRubricEvalNotebookRepository() {
+            override suspend fun getGradeForColumn(studentId: Long, columnId: String): Grade =
+                Grade(id = 1L, classId = 100L, studentId = studentId, columnId = columnId, evaluationId = 2L, value = 7.5, rubricSelections = "1:12,2:21")
+            override suspend fun saveGrade(classId: Long, studentId: Long, columnId: String, evaluationId: Long?, value: Double?): Long {
+                savedGrades += value
+                return 1L
+            }
+            override suspend fun upsertGrade(
+                classId: Long, studentId: Long, columnId: String, evaluationId: Long?,
+                numericValue: Double, rubricSelections: String?, evidence: String?,
+                createdAtEpochMs: Long, updatedAtEpochMs: Long, deviceId: String?, syncVersion: Long
+            ) {
+                savedGrades += numericValue
+            }
+        }
+
+        val viewModel = RubricEvaluationViewModel(
+            rubricsRepository = fakeRubrics,
+            studentsRepository = fakeStudents,
+            evaluationsRepository = fakeEvaluations,
+            gradesRepository = FakeRubricEvalGradesRepository(),
+            notebookRepository = fakeNotebook,
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+
+        viewModel.loadForNotebookCell(studentId = 5L, columnId = "col_1", rubricId = testRubricId, evaluationId = 2L)
+        advanceUntilIdle()
+
+        // Desmarcar un criterio: recalcula sobre el restante y borra la fila desmarcada al guardar.
+        viewModel.deselectLevel(1L)
+        assertEquals(mapOf(2L to 21L), viewModel.uiState.value.selectedLevels)
+        assertEquals(5.0, viewModel.uiState.value.totalScore)
+        viewModel.save(manual = true) {}
+        advanceUntilIdle()
+        assertEquals(listOf(1L), deletedCriteria)
+        assertEquals(listOf<Double?>(5.0), savedGrades)
+
+        // Desmarcar el último criterio: guarda null (no 0.0) y borra todas las valoraciones.
+        viewModel.deselectLevel(2L)
+        assertEquals(emptyMap(), viewModel.uiState.value.selectedLevels)
+        viewModel.save(manual = true) {}
+        advanceUntilIdle()
+        assertEquals(1, deletedAllCount)
+        assertNull(savedGrades.last())
+        assertEquals(emptyMap(), storedAssessments)
+    }
+
+    @Test
     fun `a slower stale load does not overwrite the state written by a faster newer load`() = runTest {
         // Regresion: abrir la rubrica del alumno A (carga lenta) y luego la de B, sin
         // cancelacion entre ambas -si A tarda mas en responder que B, A puede terminar

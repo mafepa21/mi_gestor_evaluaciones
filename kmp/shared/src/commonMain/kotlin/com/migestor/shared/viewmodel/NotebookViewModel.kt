@@ -209,11 +209,12 @@ class NotebookViewModel(
                     // Buscar el evaluationId asociado a esa columna
                     val evalId = currentState.sheet.columns.find { it.id == columnId }?.evaluationId ?: return@update currentState
 
+                    val resolvedValue = if (event.selectedLevels.isEmpty()) null else event.score
                     val updatedRows = currentState.sheet.rows.map { row ->
                         if (row.student.id == event.studentId) {
                             val updatedCells = row.cells.map { cell ->
                                 if (cell.evaluationId == evalId) {
-                                    cell.copy(value = event.score)
+                                    cell.copy(value = resolvedValue)
                                 } else {
                                     cell
                                 }

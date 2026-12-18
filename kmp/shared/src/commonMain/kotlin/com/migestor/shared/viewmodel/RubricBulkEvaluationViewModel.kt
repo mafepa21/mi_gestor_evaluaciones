@@ -58,12 +58,24 @@ class RubricBulkEvaluationViewModel(
                 if (event.rubricId == rubricId && event.columnId == current.columnId) {
                     val existingStudentAssessments = current.assessments[event.studentId].orEmpty()
                     val existingScore = current.scores[event.studentId]
-                    val mergedStudentAssessments = existingStudentAssessments + event.selectedLevels
-                    if (mergedStudentAssessments == existingStudentAssessments && existingScore == event.score) {
+                    val nextStudentAssessments = event.selectedLevels
+                    if (nextStudentAssessments.isEmpty()) {
+                        if (event.studentId !in current.assessments && existingScore == null) {
+                            return@collect
+                        }
+                        _uiState.update {
+                            it.copy(
+                                assessments = it.assessments - event.studentId,
+                                scores = it.scores - event.studentId
+                            )
+                        }
+                        return@collect
+                    }
+                    if (nextStudentAssessments == existingStudentAssessments && existingScore == event.score) {
                         return@collect
                     }
 
-                    val updatedAssessments = current.assessments + (event.studentId to mergedStudentAssessments)
+                    val updatedAssessments = current.assessments + (event.studentId to nextStudentAssessments)
                     val updatedScores = current.scores + (event.studentId to event.score)
 
                     _uiState.update { it.copy(assessments = updatedAssessments, scores = updatedScores) }
@@ -260,6 +272,40 @@ class RubricBulkEvaluationViewModel(
         triggerAutoSave(studentId)
     }
 
+    fun deselectLevel(studentId: Long, criterionId: Long) {
+        var changed = false
+        _uiState.update { state ->
+            val existing = state.assessments[studentId] ?: return@update state
+            if (criterionId !in existing) return@update state
+            changed = true
+            val updatedStudent = existing - criterionId
+            measuredValuesByStudent[studentId]?.takeIf { criterionId in it }?.let { existingMeasured ->
+                val remaining = existingMeasured - criterionId
+                measuredValuesByStudent = if (remaining.isEmpty()) {
+                    measuredValuesByStudent - studentId
+                } else {
+                    measuredValuesByStudent + (studentId to remaining)
+                }
+            }
+            // Mantener `emptyMap()` hasta persistir para que `saveStudentEvaluation` y `saveAll`
+            // borren la nota previa en BD y la fila de `rubric_assessments`.
+            val newAssessments = state.assessments + (studentId to updatedStudent)
+            val newScores = if (updatedStudent.isEmpty()) {
+                state.scores - studentId
+            } else {
+                state.scores + (studentId to calculateScoreForAssessment(
+                    state.rubricDetail,
+                    updatedStudent,
+                    measuredValuesByStudent[studentId].orEmpty()
+                ))
+            }
+            state.copy(assessments = newAssessments, scores = newScores, isSaveSuccessful = false)
+        }
+        if (changed) {
+            triggerAutoSave(studentId)
+        }
+    }
+
     fun selectLevelForStudents(studentIds: List<Long>, criterionId: Long, levelId: Long) {
         if (studentIds.isEmpty()) return
         val distinctIds = studentIds.distinct()
@@ -441,24 +487,48 @@ class RubricBulkEvaluationViewModel(
                 ?: notebookRepository.getColumnIdForEvaluation(state.evaluationId)
                 ?: "eval_${state.evaluationId}"
 
-            // 1. Notebook & Main Grade (NotebookRepository handles both)
-            notebookRepository.upsertGrade(
-                classId = state.classId,
-                studentId = studentId,
-                columnId = effectiveColumnId,
-                evaluationId = state.evaluationId,
-                numericValue = score,
-                rubricSelections = selectionsString
-            )
-
-            // 2. Assessments (Individual criteria)
-            for ((criterionId, levelId) in studentAssessments) {
-                rubricsRepository.saveRubricAssessment(
+            if (studentAssessments.isEmpty()) {
+                notebookRepository.saveGrade(
+                    classId = state.classId,
                     studentId = studentId,
+                    columnId = effectiveColumnId,
                     evaluationId = state.evaluationId,
-                    criterionId = criterionId,
-                    levelId = levelId
+                    value = null
                 )
+                rubricsRepository.deleteRubricAssessmentsForStudent(
+                    studentId = studentId,
+                    evaluationId = state.evaluationId
+                )
+            } else {
+                // 1. Notebook & Main Grade (NotebookRepository handles both)
+                notebookRepository.upsertGrade(
+                    classId = state.classId,
+                    studentId = studentId,
+                    columnId = effectiveColumnId,
+                    evaluationId = state.evaluationId,
+                    numericValue = score,
+                    rubricSelections = selectionsString
+                )
+
+                // 2. Delete unmarked criteria & upsert selected criteria
+                val existingAssessments = rubricsRepository.listRubricAssessments(studentId, state.evaluationId)
+                for (existing in existingAssessments) {
+                    if (existing.criterionId !in studentAssessments) {
+                        rubricsRepository.deleteRubricAssessment(
+                            studentId = studentId,
+                            evaluationId = state.evaluationId,
+                            criterionId = existing.criterionId
+                        )
+                    }
+                }
+                for ((criterionId, levelId) in studentAssessments) {
+                    rubricsRepository.saveRubricAssessment(
+                        studentId = studentId,
+                        evaluationId = state.evaluationId,
+                        criterionId = criterionId,
+                        levelId = levelId
+                    )
+                }
             }
 
             // Notify notebook of changes

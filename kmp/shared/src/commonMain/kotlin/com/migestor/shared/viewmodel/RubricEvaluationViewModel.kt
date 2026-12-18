@@ -239,6 +239,38 @@ class RubricEvaluationViewModel(
         return level.id
     }
 
+    /** Quita el nivel elegido (y su tiempo medido, si lo tenía) del criterio. */
+    fun deselectLevel(criterionId: Long) {
+        _uiState.update { state ->
+            if (criterionId !in state.selectedLevels && criterionId !in state.measuredValues) return@update state
+            val newSelected = state.selectedLevels - criterionId
+            val newMeasured = state.measuredValues - criterionId
+            val computedScore = try {
+                val rubricDetail = state.rubricDetail
+                when {
+                    rubricDetail == null -> state.totalScore
+                    newSelected.isEmpty() -> 0.0
+                    else -> kotlin.math.round(rubricDetail.calculateScore(newSelected, newMeasured) * 100) / 100.0
+                }
+            } catch (e: Exception) {
+                return@update state.copy(
+                    selectedLevels = newSelected,
+                    measuredValues = newMeasured,
+                    isSaveSuccessful = false,
+                    shouldDismissDialog = false,
+                    error = "Error al calcular nota: ${e.message}"
+                )
+            }
+            state.copy(
+                selectedLevels = newSelected,
+                measuredValues = newMeasured,
+                totalScore = computedScore,
+                isSaveSuccessful = false,
+                shouldDismissDialog = false
+            )
+        }
+    }
+
     /** Borra el tiempo; el nivel elegido se queda (se puede cambiar a mano). */
     fun clearMeasurement(criterionId: Long) {
         _uiState.update {
@@ -378,36 +410,72 @@ class RubricEvaluationViewModel(
                     ?: notebookRepository.getColumnIdForEvaluation(state.evaluationId)
                     ?: "eval_${state.evaluationId}"
 
-                notebookRepository.upsertGrade(
-                    classId = classId,
-                    studentId = state.studentId,
-                    columnId = effectiveColumnId,
-                    evaluationId = state.evaluationId,
-                    numericValue = computedScore,
-                    rubricSelections = selectionsString,
-                    evidence = state.notes.takeIf { it.isNotBlank() }
-                )
-
-                // 2. Guardar evaluaciones individuales (RubricAssessments) 
-                state.selectedLevels.forEach { (criterionId, levelId) ->
-                    rubricsRepository.saveRubricAssessment(
+                if (state.selectedLevels.isEmpty()) {
+                    // Sin niveles marcados: vaciar la nota (null, no 0.0) y borrar valoraciones previas.
+                    notebookRepository.saveGrade(
+                        classId = classId,
                         studentId = state.studentId,
+                        columnId = effectiveColumnId,
                         evaluationId = state.evaluationId,
-                        criterionId = criterionId,
-                        levelId = levelId
+                        value = null
                     )
-                }
-                // Tiempo del cronómetro: va detrás porque necesita la fila de la valoración.
-                state.rubricDetail?.criteria
-                    ?.filter { it.criterion.timingConfig != null && it.criterion.id in state.selectedLevels }
-                    ?.forEach { timed ->
-                        rubricsRepository.saveRubricAssessmentMeasurement(
+                    if (state.notes.isNotBlank()) {
+                        gradesRepository.saveGrade(
+                            classId = classId,
                             studentId = state.studentId,
+                            columnId = effectiveColumnId,
                             evaluationId = state.evaluationId,
-                            criterionId = timed.criterion.id,
-                            measuredValue = state.measuredValues[timed.criterion.id],
+                            value = null,
+                            evidence = state.notes,
+                            rubricSelections = null
                         )
                     }
+                    rubricsRepository.deleteRubricAssessmentsForStudent(
+                        studentId = state.studentId,
+                        evaluationId = state.evaluationId
+                    )
+                } else {
+                    notebookRepository.upsertGrade(
+                        classId = classId,
+                        studentId = state.studentId,
+                        columnId = effectiveColumnId,
+                        evaluationId = state.evaluationId,
+                        numericValue = computedScore,
+                        rubricSelections = selectionsString,
+                        evidence = state.notes.takeIf { it.isNotBlank() }
+                    )
+
+                    // 2. Eliminar criterios desmarcados y guardar los marcados.
+                    val existingAssessments = rubricsRepository.listRubricAssessments(state.studentId, state.evaluationId)
+                    for (existing in existingAssessments) {
+                        if (existing.criterionId !in state.selectedLevels) {
+                            rubricsRepository.deleteRubricAssessment(
+                                studentId = state.studentId,
+                                evaluationId = state.evaluationId,
+                                criterionId = existing.criterionId
+                            )
+                        }
+                    }
+                    state.selectedLevels.forEach { (criterionId, levelId) ->
+                        rubricsRepository.saveRubricAssessment(
+                            studentId = state.studentId,
+                            evaluationId = state.evaluationId,
+                            criterionId = criterionId,
+                            levelId = levelId
+                        )
+                    }
+                    // Tiempo del cronómetro: va detrás porque necesita la fila de la valoración.
+                    state.rubricDetail?.criteria
+                        ?.filter { it.criterion.timingConfig != null && it.criterion.id in state.selectedLevels }
+                        ?.forEach { timed ->
+                            rubricsRepository.saveRubricAssessmentMeasurement(
+                                studentId = state.studentId,
+                                evaluationId = state.evaluationId,
+                                criterionId = timed.criterion.id,
+                                measuredValue = state.measuredValues[timed.criterion.id],
+                            )
+                        }
+                }
                 
                 // 3. Ya no es necesario llamar por separado a gradesRepository.saveGrade 
                 // ya que notebookRepository.upsertGrade lo hace internamente.

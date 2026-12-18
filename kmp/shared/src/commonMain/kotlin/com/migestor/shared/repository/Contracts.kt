@@ -758,6 +758,17 @@ interface RubricsRepository {
         measuredValue: Double?,
     ) {}
     @Throws(Throwable::class)
+    suspend fun deleteRubricAssessment(
+        studentId: Long,
+        evaluationId: Long,
+        criterionId: Long,
+    ) {}
+    @Throws(Throwable::class)
+    suspend fun deleteRubricAssessmentsForStudent(
+        studentId: Long,
+        evaluationId: Long,
+    ) {}
+    @Throws(Throwable::class)
     suspend fun listRubricAssessments(studentId: Long, evaluationId: Long): List<RubricAssessment>
 
     /** Valoraciones de varios alumnos en una evaluación, en bloque. */

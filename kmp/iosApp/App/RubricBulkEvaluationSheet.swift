@@ -1200,7 +1200,11 @@ struct RubricBulkEvaluationSheet: View {
             selectLevel: { studentId, criterionId, levelId in
                 focusedBulkStudentId = studentId
                 focusedBulkCriterionId = criterionId
-                bridge.bulkSelectLevel(studentId: studentId, criterionId: criterionId, levelId: levelId)
+                if bridge.bulkSelectedLevelId(studentId: studentId, criterionId: criterionId) == levelId {
+                    bridge.bulkDeselectLevel(studentId: studentId, criterionId: criterionId)
+                } else {
+                    bridge.bulkSelectLevel(studentId: studentId, criterionId: criterionId, levelId: levelId)
+                }
             },
             focusCell: { studentId, criterionId in
                 focusedBulkStudentId = studentId
@@ -1390,11 +1394,16 @@ struct RubricBulkEvaluationSheet: View {
               criterion.levels.indices.contains(position - 1) else { return }
         focusedBulkStudentId = studentId
         focusedBulkCriterionId = criterion.criterion.id
-        bridge.bulkSelectLevel(
-            studentId: studentId,
-            criterionId: criterion.criterion.id,
-            levelId: criterion.levels[position - 1].id
-        )
+        let targetLevelId = criterion.levels[position - 1].id
+        if bridge.bulkSelectedLevelId(studentId: studentId, criterionId: criterion.criterion.id) == targetLevelId {
+            bridge.bulkDeselectLevel(studentId: studentId, criterionId: criterion.criterion.id)
+        } else {
+            bridge.bulkSelectLevel(
+                studentId: studentId,
+                criterionId: criterion.criterion.id,
+                levelId: targetLevelId
+            )
+        }
     }
 
     private func injuredSidebar(state: BulkRubricEvaluationUiState) -> some View {

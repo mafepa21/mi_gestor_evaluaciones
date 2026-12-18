@@ -73,6 +73,20 @@ final class NotebookTier2ResponsivenessTests: XCTestCase {
         XCTAssertNil(
             NotebookGridKeyCommand.resolve(key: KeyEquivalent("7"), characters: "7", modifiers: .command, isRepeat: false, handlesCommandCopyPaste: true)
         )
+        XCTAssertEqual(
+            NotebookGridKeyCommand.resolve(key: .delete, characters: "", modifiers: [], isRepeat: false, handlesCommandCopyPaste: true),
+            .clear
+        )
+        XCTAssertEqual(
+            NotebookGridKeyCommand.resolve(key: .deleteForward, characters: "", modifiers: [], isRepeat: false, handlesCommandCopyPaste: false),
+            .clear
+        )
+        XCTAssertNil(
+            NotebookGridKeyCommand.resolve(key: .delete, characters: "", modifiers: [], isRepeat: true, handlesCommandCopyPaste: true)
+        )
+        XCTAssertNil(
+            NotebookGridKeyCommand.resolve(key: .delete, characters: "", modifiers: .command, isRepeat: false, handlesCommandCopyPaste: true)
+        )
     }
 
     // MARK: - Lazy Planner Export Item

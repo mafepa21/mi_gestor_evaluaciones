@@ -24,6 +24,8 @@ enum NotebookGridKeyCommand: Equatable {
     /// ⌘C / ⌘V con el grid enfocado (no mientras se edita una celda).
     case copy
     case paste
+    /// Backspace / Supr (o Edición → Eliminar en macOS) con el grid enfocado.
+    case clear
 
     @available(iOS 17.0, macOS 14.0, *)
     static func resolve(
@@ -59,6 +61,9 @@ enum NotebookGridKeyCommand: Equatable {
         case .escape:
             guard !isRepeat else { return nil }
             return .cancel
+        case .delete, .deleteForward:
+            guard !isRepeat else { return nil }
+            return .clear
         default:
             guard !isRepeat else { return nil }
             guard let seed = gradeCharacter(from: characters) else { return nil }
@@ -100,6 +105,9 @@ private struct NotebookKeyboardNavigationModifier: ViewModifier {
                 .onPasteCommand(of: [.plainText]) { _ in
                     onCommand(.paste)
                 }
+                .onDeleteCommand {
+                    onCommand(.clear)
+                }
             #else
             content
                 .focusable()
@@ -116,7 +124,7 @@ private struct NotebookKeyboardNavigationModifier: ViewModifier {
     @available(iOS 17.0, macOS 14.0, *)
     private func handleKeyPress(_ press: KeyPress, handlesCommandCopyPaste: Bool) -> KeyPress.Result {
         let isRepeat = press.phase == .repeat
-        if isRepeat && (press.key == .tab || press.key == .return || press.key == .escape) {
+        if isRepeat && (press.key == .tab || press.key == .return || press.key == .escape || press.key == .delete || press.key == .deleteForward) {
             return .handled
         }
         guard let command = NotebookGridKeyCommand.resolve(

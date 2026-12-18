@@ -480,6 +480,8 @@ struct NotebookCellUndoChange {
     /// Niveles previos de una celda de rúbrica (criterio → nivel). Si existe, deshacer
     /// vuelve a guardar esos niveles y su nota.
     var rubricSnapshot: [Int64: Int64]? = nil
+    /// Tiempos medidos previos de una celda de rúbrica (criterio → segundos).
+    var rubricMeasuredSnapshot: [Int64: Double]? = nil
 }
 
 /// Lo último copiado desde celdas de lista de cotejo. Solo vale mientras el portapapeles del

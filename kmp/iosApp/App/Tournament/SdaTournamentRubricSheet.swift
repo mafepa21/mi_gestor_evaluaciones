@@ -295,7 +295,11 @@ struct SdaTournamentRubricSheet: View {
                         maxPoints: maxPoints,
                         isSelected: level.id == selectedLevelId
                     ) {
-                        bridge.bulkSelectLevel(studentId: studentId, criterionId: item.criterion.id, levelId: level.id)
+                        if level.id == selectedLevelId {
+                            bridge.bulkDeselectLevel(studentId: studentId, criterionId: item.criterion.id)
+                        } else {
+                            bridge.bulkSelectLevel(studentId: studentId, criterionId: item.criterion.id, levelId: level.id)
+                        }
                     }
                 }
             }

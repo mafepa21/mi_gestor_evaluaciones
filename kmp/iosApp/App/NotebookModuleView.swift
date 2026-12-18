@@ -1357,19 +1357,45 @@ struct NotebookModuleView: View {
 
     func clearSelectedCell(data: NotebookUiStateData) {
         guard let selected = selectedNotebookCell(data: data) else { return }
+        if selected.column.type == .rubric {
+            clearRubricCells(in: selected.column, data: data)
+            return
+        }
         guard isToolbarEditableCellColumn(selected.column) else {
             showToast("Esta columna se edita desde su acción específica", style: .warning)
             return
         }
-        recordCellUndo(
-            studentId: selected.selection.studentId,
-            column: selected.column,
-            previousValue: displayValue(for: selected.row, column: selected.column),
-            previousDisplayLabel: nil
-        )
-        bridge.saveColumnGrade(studentId: selected.selection.studentId, column: selected.column, value: "")
-        reloadNotebookRow(selected.selection.studentId)
-        showToast("Celda borrada")
+        var rows = selectedRangeRows(column: selected.column, data: data)
+        if rows.isEmpty { rows = [selected.row] }
+
+        var changes: [NotebookCellUndoChange] = []
+        for row in rows {
+            let previousValue = displayValue(for: row, column: selected.column)
+            guard !previousValue.isEmpty else { continue }
+            changes.append(
+                NotebookCellUndoChange(
+                    studentId: row.student.id,
+                    column: selected.column,
+                    previousValue: previousValue,
+                    previousDisplayLabel: nil
+                )
+            )
+            bridge.saveColumnGrade(studentId: row.student.id, column: selected.column, value: "")
+            reloadNotebookRow(row.student.id)
+        }
+        guard !changes.isEmpty else { return }
+        if changes.count == 1, let only = changes.first {
+            recordCellUndo(
+                studentId: only.studentId,
+                column: only.column,
+                previousValue: only.previousValue,
+                previousDisplayLabel: nil
+            )
+            showToast("Celda borrada")
+        } else {
+            recordCellUndoBatch(changes)
+            showToast("Borradas \(changes.count) celdas")
+        }
     }
 
     func openCommentForSelectedCell(data: NotebookUiStateData) {

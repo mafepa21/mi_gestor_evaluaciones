@@ -846,6 +846,12 @@ extension NotebookModuleView {
                     selectCellForClipboard(studentId: item.student.id, column: column)
                     pasteIntoSelectedCell(data: data)
                 }
+                if isToolbarEditableCellColumn(column) || column.type == .rubric {
+                    Button("Borrar", systemImage: "eraser", role: .destructive) {
+                        selectCellForClipboard(studentId: item.student.id, column: column)
+                        clearSelectedCell(data: data)
+                    }
+                }
                 Divider()
 
                 if column.type == .rubric {

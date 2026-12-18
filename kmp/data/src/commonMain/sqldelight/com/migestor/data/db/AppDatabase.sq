@@ -1275,6 +1275,14 @@ updateRubricAssessmentMeasurement:
 UPDATE rubric_assessments SET measured_value = ?
 WHERE student_id = ? AND evaluation_id = ? AND criterion_id = ?;
 
+deleteRubricAssessment:
+DELETE FROM rubric_assessments
+WHERE student_id = ? AND evaluation_id = ? AND criterion_id = ?;
+
+deleteRubricAssessmentsForStudent:
+DELETE FROM rubric_assessments
+WHERE student_id = ? AND evaluation_id = ?;
+
 selectRubricAssessments:
 SELECT student_id, evaluation_id, criterion_id, level_id, created_at_epoch_ms, updated_at_epoch_ms, device_id, sync_version, measured_value
 FROM rubric_assessments

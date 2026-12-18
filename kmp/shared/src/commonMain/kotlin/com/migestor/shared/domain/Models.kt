@@ -247,7 +247,17 @@ data class RubricDetail(
      * Only evaluated criteria contribute to the denominator, so partial in-progress
      * rubric evaluations can still reach 10.0 over the criteria already assessed.
      */
-    fun calculateScore(selectedLevelIds: Map<Long, Long>): Double {
+    fun calculateScore(selectedLevelIds: Map<Long, Long>): Double =
+        calculateScore(selectedLevelIds, emptyMap())
+
+    /**
+     * Overload that accepts raw stopwatch measurements (`criterionId -> seconds`) so timed
+     * criteria with progressive scaling interpolate smoothly between cuts.
+     */
+    fun calculateScore(
+        selectedLevelIds: Map<Long, Long>,
+        measuredValues: Map<Long, Double>,
+    ): Double {
         if (criteria.isEmpty()) return 0.0
 
         var totalWeightedPercentage = 0.0
@@ -258,6 +268,15 @@ data class RubricDetail(
             val selectedLevel = criterionWithLevels.levels.find { it.id == selectedLevelId }
 
             if (selectedLevel != null) {
+                val measured = measuredValues[criterionWithLevels.criterion.id]
+                val progressiveFraction = if (measured != null) {
+                    com.migestor.shared.util.RubricTiming
+                        .parse(criterionWithLevels.criterion.timingConfig)
+                        ?.scoreFractionFor(measured, criterionWithLevels.levels)
+                } else {
+                    null
+                }
+
                 // Use level points if provided (> 0), otherwise use its order/position
                 val points = if (selectedLevel.points > 0) selectedLevel.points.toDouble() else selectedLevel.order.toDouble()
                 
@@ -268,7 +287,7 @@ data class RubricDetail(
                 
                 val criterionWeight = criterionWithLevels.criterion.weight
                     .takeIf { it > 0.0 } ?: 1.0
-                val criterionPercentage = (points / maxPossiblePoints).coerceIn(0.0, 1.0)
+                val criterionPercentage = progressiveFraction ?: (points / maxPossiblePoints).coerceIn(0.0, 1.0)
                 totalWeightedPercentage += criterionPercentage * criterionWeight
                 totalWeightUsed += criterionWeight
             }

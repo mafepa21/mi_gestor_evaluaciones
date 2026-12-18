@@ -309,6 +309,11 @@ extension KmpBridge {
                         "criteria": syncedCriteria
                     ]
                 )
+                await recalculateTimedRubricGrades(
+                    detail: detail,
+                    criterionId: criterionId,
+                    timingConfig: timingConfig
+                )
             }
             try? await refreshRubrics()
 
@@ -360,6 +365,108 @@ extension KmpBridge {
             return true
         } catch {
             return false
+        }
+    }
+
+    /// Recalcula el nivel y la nota en el cuaderno de todos los alumnos ya cronometrados
+    /// en `criterionId` (conservando siempre su `measured_value` y la evidencia escrita).
+    @MainActor
+    private func recalculateTimedRubricGrades(
+        detail: RubricDetail,
+        criterionId: Int64,
+        timingConfig: String
+    ) async {
+        guard let timing = RubricTiming.companion.parse(raw: timingConfig),
+              let criterionItem = detail.criteria.first(where: { $0.criterion.id == criterionId }),
+              let usage = try? await loadRubricUsage(rubricId: detail.rubric.id) else {
+            return
+        }
+        let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
+        var updatedAny = false
+
+        for evalUsage in usage.evaluationUsages {
+            guard let students = try? await container.notebookRepository.listStudentsInClass(classId: evalUsage.classId),
+                  !students.isEmpty else {
+                continue
+            }
+            let studentIds = students.map { KotlinLong(value: $0.id) }
+            guard let assessments = try? await container.rubricsRepository.listRubricAssessmentsForStudents(
+                studentIds: studentIds,
+                evaluationId: evalUsage.evaluationId
+            ) else {
+                continue
+            }
+            let columnId = (try? await container.notebookRepository.getColumnIdForEvaluation(evaluationId: evalUsage.evaluationId))
+                ?? "eval_\(evalUsage.evaluationId)"
+            let byStudent = Dictionary(grouping: assessments, by: \.studentId)
+
+            for (studentId, rows) in byStudent {
+                guard let timedRow = rows.first(where: { $0.criterionId == criterionId }),
+                      let measured = timedRow.measuredValue?.doubleValue else {
+                    continue
+                }
+                let grade = try? await container.notebookRepository.getGradeForColumn(studentId: studentId, columnId: columnId)
+                var selections: [Int64: Int64] = [:]
+                if let raw = grade?.rubricSelections, !raw.isEmpty {
+                    for pair in raw.split(separator: ",") {
+                        let parts = pair.split(separator: ":")
+                        if parts.count == 2, let cId = Int64(parts[0]), let lId = Int64(parts[1]) {
+                            selections[cId] = lId
+                        }
+                    }
+                } else {
+                    for row in rows {
+                        selections[row.criterionId] = row.levelId
+                    }
+                }
+
+                let newLevelId = timing.levelFor(value: measured, levels: criterionItem.levels)?.id ?? timedRow.levelId
+                selections[criterionId] = newLevelId
+
+                var measuredMap: [KotlinLong: KotlinDouble] = [:]
+                for row in rows {
+                    if let val = row.measuredValue {
+                        measuredMap[KotlinLong(value: row.criterionId)] = val
+                    }
+                }
+                let selectionMap = Dictionary(uniqueKeysWithValues: selections.map { (KotlinLong(value: $0.key), KotlinLong(value: $0.value)) })
+                let newScore = (detail.calculateScore(selectedLevelIds: selectionMap, measuredValues: measuredMap) * 100.0).rounded() / 100.0
+                let selectionsString = selections.map { "\($0.key):\($0.value)" }.joined(separator: ",")
+
+                _ = try? await container.rubricsRepository.saveRubricAssessment(
+                    studentId: studentId,
+                    evaluationId: evalUsage.evaluationId,
+                    criterionId: criterionId,
+                    levelId: newLevelId,
+                    updatedAtEpochMs: nowMs,
+                    deviceId: localDeviceId,
+                    syncVersion: 1
+                )
+                try? await container.rubricsRepository.saveRubricAssessmentMeasurement(
+                    studentId: studentId,
+                    evaluationId: evalUsage.evaluationId,
+                    criterionId: criterionId,
+                    measuredValue: KotlinDouble(value: measured)
+                )
+                try? await container.notebookRepository.upsertGrade(
+                    classId: evalUsage.classId,
+                    studentId: studentId,
+                    columnId: columnId,
+                    evaluationId: KotlinLong(value: evalUsage.evaluationId),
+                    numericValue: newScore,
+                    rubricSelections: selectionsString,
+                    evidence: nil,
+                    createdAtEpochMs: nowMs,
+                    updatedAtEpochMs: nowMs,
+                    deviceId: localDeviceId,
+                    syncVersion: 1
+                )
+                updatedAny = true
+            }
+        }
+
+        if updatedAny {
+            NotebookRefreshBus.shared.emitRefresh()
         }
     }
 

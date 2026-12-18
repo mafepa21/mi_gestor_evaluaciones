@@ -146,6 +146,19 @@ struct RubricVisualCriterionRow: View {
                     .padding(.vertical, 2)
                     .background(Capsule().fill(Color.secondary.opacity(0.12)))
             }
+            if let timing, timing.progressive,
+               let measuredSeconds,
+               let fraction = timing.scoreFractionFor(value: measuredSeconds, levels: rankedLevels)?.doubleValue {
+                let score = (fraction * 10.0).formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "es_ES")))
+                Text("\(score) / 10")
+                    .font(.caption.weight(.semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(EvaluationDesign.accent)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(EvaluationDesign.accent.opacity(0.12)))
+                    .accessibilityLabel("Nota progresiva \(score) sobre 10")
+            }
             Spacer(minLength: 8)
             if timing != nil, onEditTiming != nil {
                 Button {
@@ -223,6 +236,8 @@ private struct RubricStopwatchPanel: View {
 
     @ScaledMetric(relativeTo: .largeTitle) private var clockSize: CGFloat = 40
     @State private var startedAt: Date?
+    @State private var baseSeconds: Double = 0
+    @State private var isRepeating = false
     @State private var penaltyCount = 0
     @State private var lastRecordedSeconds: Double?
     @State private var pendingSeconds: Double?
@@ -230,6 +245,8 @@ private struct RubricStopwatchPanel: View {
     @State private var teamPrompt: TeamPrompt?
     @State private var isApplyingToTeam = false
     @State private var teamResult: TeamResult?
+    @State private var isEditingManualTime = false
+    @State private var manualTimeText = ""
 
     private static let penaltyStepSeconds: Double = 10
 
@@ -304,6 +321,26 @@ private struct RubricStopwatchPanel: View {
                 penaltyCount = 0
                 lastRecordedSeconds = newValue
             }
+        }
+        .onDisappear {
+            if isRunning {
+                stop(autoPause: true)
+            }
+        }
+        .alert("Editar tiempo", isPresented: $isEditingManualTime) {
+            TextField("7:30 o 450", text: $manualTimeText)
+                #if os(iOS)
+                .keyboardType(.numbersAndPunctuation)
+                #endif
+            Button("Guardar") {
+                if let parsed = RubricTimingFormat.parse(manualTimeText) {
+                    penaltyCount = 0
+                    record(parsed)
+                }
+            }
+            Button("Cancelar", role: .cancel) {}
+        } message: {
+            Text("Escribe el tiempo en formato m:ss (por ejemplo 7:38) o en segundos (458).")
         }
     }
 
@@ -417,34 +454,68 @@ private struct RubricStopwatchPanel: View {
     private var clock: some View {
         VStack(spacing: 12) {
             TimelineView(.periodic(from: .now, by: 0.1)) { context in
-                Text(Self.format(displayedSeconds(at: context.date), compact: false))
-                    .font(.system(size: clockSize, weight: .bold, design: .rounded))
-                    .monospacedDigit()
-                    .minimumScaleFactor(0.6)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text(Self.format(displayedSeconds(at: context.date), compact: false))
+                        .font(.system(size: clockSize, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .minimumScaleFactor(0.6)
+                        .lineLimit(1)
+                    if !isRunning {
+                        Image(systemName: "pencil")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    guard !isRunning else { return }
+                    manualTimeText = measuredSeconds.map { RubricTimingFormat.inputText($0) } ?? ""
+                    isEditingManualTime = true
+                }
+                .help(isRunning ? "" : "Pulsa para escribir el tiempo a mano")
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Cronómetro")
             .accessibilityValue(measuredSeconds.map { Self.format($0) } ?? "sin tiempo")
 
             HStack(spacing: 8) {
-                Button(isRunning ? "Parar" : (measuredSeconds == nil ? "Empezar" : "Repetir"),
-                       systemImage: isRunning ? "stop.fill" : "play.fill") {
-                    isRunning ? stop() : start()
-                }
-                .buttonStyle(.borderedProminent)
-                .keyboardShortcut(.space, modifiers: [])
+                if isRunning {
+                    Button("Pausar", systemImage: "pause.fill") { stop() }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.space, modifiers: [])
 
-                if isRunning, supportsPenalties {
-                    Button("+10 s", systemImage: "flag.fill", action: addPenalty)
-                        .buttonStyle(.bordered)
-                        .tint(.orange)
-                        .accessibilityLabel("Añadir penalización de 10 segundos")
-                }
+                    if supportsPenalties {
+                        Button("+10 s", systemImage: "flag.fill", action: addPenalty)
+                            .buttonStyle(.bordered)
+                            .tint(.orange)
+                            .accessibilityLabel("Añadir penalización de 10 segundos")
+                    }
+                } else if let measuredSeconds {
+                    Button("Reanudar", systemImage: "play.fill") {
+                        resume(from: measuredSeconds)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.space, modifiers: [])
 
-                if measuredSeconds != nil, !isRunning {
-                    Button("Borrar", systemImage: "trash") { confirmingClear = true }
-                        .buttonStyle(.bordered)
+                    Button("Repetir", systemImage: "arrow.counterclockwise") {
+                        start(repeating: true)
+                    }
+                    .buttonStyle(.bordered)
+
+                    Button {
+                        confirmingClear = true
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityLabel("Borrar tiempo")
+                } else {
+                    Button("Empezar", systemImage: "play.fill") {
+                        start(repeating: false)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.space, modifiers: [])
                 }
             }
             .controlSize(.large)
@@ -483,17 +554,18 @@ private struct RubricStopwatchPanel: View {
                         .controlSize(.small)
                         .accessibilityLabel("Añadir penalización de 10 segundos al tiempo")
 
+                    if measuredSeconds >= Self.penaltyStepSeconds {
+                        Button("−10 s", action: undoPenalty)
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .accessibilityLabel("Quitar 10 segundos de penalización")
+                    }
+
                     if penaltyCount > 0 {
                         Text("+\(Int(penaltySeconds)) s (\(penaltyCount))")
                             .font(.footnote.weight(.semibold))
                             .monospacedDigit()
                             .foregroundStyle(.orange)
-                        if measuredSeconds >= Self.penaltyStepSeconds {
-                            Button("−10 s", action: undoPenalty)
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .accessibilityLabel("Quitar 10 segundos de penalización")
-                        }
                     }
                 }
             }
@@ -533,11 +605,20 @@ private struct RubricStopwatchPanel: View {
     }
 
     private func displayedSeconds(at date: Date) -> Double {
-        if let startedAt { return date.timeIntervalSince(startedAt) + penaltySeconds }
+        if let startedAt { return baseSeconds + date.timeIntervalSince(startedAt) + penaltySeconds }
         return measuredSeconds ?? 0
     }
 
-    private func start() {
+    private func start(repeating: Bool) {
+        baseSeconds = 0
+        isRepeating = repeating
+        penaltyCount = 0
+        startedAt = Date()
+    }
+
+    private func resume(from seconds: Double) {
+        baseSeconds = seconds
+        isRepeating = false
         penaltyCount = 0
         startedAt = Date()
     }
@@ -554,23 +635,30 @@ private struct RubricStopwatchPanel: View {
     }
 
     private func undoPenalty() {
-        guard penaltyCount > 0 else { return }
-        penaltyCount -= 1
-        AppleInteractionFeedback.play(.selection)
-        if !isRunning, let measuredSeconds {
+        if isRunning {
+            guard penaltyCount > 0 else { return }
+            penaltyCount -= 1
+            AppleInteractionFeedback.play(.selection)
+            AccessibilityNotification.Announcement("Penalización retirada").post()
+        } else if let measuredSeconds, measuredSeconds >= Self.penaltyStepSeconds {
+            penaltyCount = max(0, penaltyCount - 1)
+            AppleInteractionFeedback.play(.selection)
             let updated = max(0, ((measuredSeconds - Self.penaltyStepSeconds) * 10).rounded() / 10)
             record(updated)
-        } else {
-            AccessibilityNotification.Announcement("Penalización retirada").post()
         }
     }
 
-    private func stop() {
+    private func stop(autoPause: Bool = false) {
         guard let startedAt else { return }
-        let seconds = ((Date().timeIntervalSince(startedAt) + penaltySeconds) * 10).rounded() / 10
+        let seconds = ((baseSeconds + Date().timeIntervalSince(startedAt) + penaltySeconds) * 10).rounded() / 10
+        let shouldConfirmReplace = isRepeating && measuredSeconds != nil && measuredSeconds != seconds
         self.startedAt = nil
-        if let measuredSeconds, measuredSeconds != seconds {
-            pendingSeconds = seconds
+        baseSeconds = 0
+        isRepeating = false
+        if shouldConfirmReplace {
+            if !autoPause {
+                pendingSeconds = seconds
+            }
         } else {
             record(seconds)
         }

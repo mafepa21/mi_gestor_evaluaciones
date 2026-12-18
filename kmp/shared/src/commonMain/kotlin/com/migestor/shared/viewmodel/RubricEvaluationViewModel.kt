@@ -204,7 +204,7 @@ class RubricEvaluationViewModel(
             } else if (newSelected.isEmpty()) {
                 0.0
             } else {
-                kotlin.math.round(rubricDetail.calculateScore(newSelected) * 100) / 100.0
+                kotlin.math.round(rubricDetail.calculateScore(newSelected, state.measuredValues) * 100) / 100.0
             }
         } catch (e: Exception) {
             return state.copy(
@@ -278,11 +278,12 @@ class RubricEvaluationViewModel(
                 try {
                     require(classId > 0) { "Sin clase" }
                     val grade = notebookRepository.getGradeForColumn(studentId, columnId)
+                    val existingAssessments = rubricsRepository.listRubricAssessments(studentId, state.evaluationId)
                     val previous = grade?.rubricSelections?.takeIf { it.isNotBlank() }?.let { parseRubricSelections(it) }
-                        ?: rubricsRepository.listRubricAssessments(studentId, state.evaluationId)
-                            .associate { it.criterionId to it.levelId }
+                        ?: existingAssessments.associate { it.criterionId to it.levelId }
                     val selections = previous + (criterionId to level.id)
-                    val score = kotlin.math.round(rubricDetail.calculateScore(selections) * 100) / 100.0
+                    val measured = measuredValuesOf(existingAssessments) + (criterionId to seconds)
+                    val score = kotlin.math.round(rubricDetail.calculateScore(selections, measured) * 100) / 100.0
                     notebookRepository.upsertGrade(
                         classId = classId,
                         studentId = studentId,
@@ -346,7 +347,7 @@ class RubricEvaluationViewModel(
                 return@update state.copy(totalScore = 0.0)
             }
 
-            val score = rubricDetail.calculateScore(selectedLevels)
+            val score = rubricDetail.calculateScore(selectedLevels, state.measuredValues)
             state.copy(totalScore = kotlin.math.round(score * 100) / 100.0)
         }
     }
@@ -360,7 +361,7 @@ class RubricEvaluationViewModel(
         scope.launch {
             try {
                 val computedScore = state.rubricDetail
-                    ?.calculateScore(state.selectedLevels)
+                    ?.calculateScore(state.selectedLevels, state.measuredValues)
                     ?.let { kotlin.math.round(it * 100) / 100.0 }
                     ?: state.totalScore
 

@@ -116,6 +116,7 @@ private struct RubricCriterionPresentationEditor: View {
     @State private var visualKey: String
     @State private var usesTimer: Bool
     @State private var lowerIsBetter: Bool
+    @State private var progressive: Bool
     @State private var cutTexts: [String]
     /// Los cortes guardados eran para otro número de niveles: hay que revisarlos y guardar.
     private let storedCutsMismatch: Bool
@@ -129,6 +130,7 @@ private struct RubricCriterionPresentationEditor: View {
         _visualKey = State(initialValue: RubricVisuals.isKnown(visualKey) ? visualKey ?? "" : "")
         _usesTimer = State(initialValue: timing != nil)
         _lowerIsBetter = State(initialValue: timing?.lowerIsBetter ?? true)
+        _progressive = State(initialValue: timing?.progressive ?? false)
         _cutTexts = State(initialValue: Array((cuts + Array(repeating: "", count: cutCount)).prefix(cutCount)))
         storedCutsMismatch = timing != nil && cuts.count != cutCount
     }
@@ -138,7 +140,11 @@ private struct RubricCriterionPresentationEditor: View {
         guard usesTimer else { return nil }
         let values = cutTexts.compactMap { RubricTimingFormat.parse($0) }
         guard values.count == cutTexts.count, !values.isEmpty, zip(values, values.dropFirst()).allSatisfy({ $0 < $1 }) else { return nil }
-        return RubricTiming(lowerIsBetter: lowerIsBetter, cuts: values.map { KotlinDouble(value: $0) }).serialize()
+        return RubricTiming(
+            lowerIsBetter: lowerIsBetter,
+            cuts: values.map { KotlinDouble(value: $0) },
+            progressive: progressive
+        ).serialize()
     }
 
     private var cutsAreInvalid: Bool { usesTimer && timingConfig == nil }
@@ -172,6 +178,7 @@ private struct RubricCriterionPresentationEditor: View {
                         Text("Más tiempo").tag(false)
                     }
                     .pickerStyle(.segmented)
+                    Toggle("Escala progresiva", isOn: $progressive)
                     ForEach(cutTexts.indices, id: \.self) { index in
                         LabeledContent("Corte \(index + 1)") {
                             TextField("7:30 o 12", text: $cutTexts[index])
@@ -193,7 +200,11 @@ private struct RubricCriterionPresentationEditor: View {
                     Text("Escribe los cortes de menor a mayor, en m:ss (7:30) o segundos (450).")
                         .foregroundStyle(.orange)
                 } else if usesTimer {
-                    Text("Acepta m:ss (7:30) o segundos (450). Al parar el cronómetro, la app pone el nivel.")
+                    Text(
+                        progressive
+                            ? "Interpola la nota de forma lineal entre el primer y el último corte (sin saltos bruscos)."
+                            : "Acepta m:ss (7:30) o segundos (450). Al parar el cronómetro, la app pone el nivel."
+                    )
                 }
             }
         }
@@ -201,6 +212,7 @@ private struct RubricCriterionPresentationEditor: View {
         .onChange(of: visualKey) { save() }
         .onChange(of: usesTimer) { save() }
         .onChange(of: lowerIsBetter) { save() }
+        .onChange(of: progressive) { save() }
         .onChange(of: cutTexts) { save() }
     }
 
@@ -221,6 +233,7 @@ struct RubricTimingCutsEditorSheet: View {
     let onSave: (String) async -> Bool
 
     @State private var lowerIsBetter: Bool
+    @State private var progressive: Bool
     @State private var cutTexts: [String]
     @State private var isSaving = false
     @State private var saveError = false
@@ -239,6 +252,7 @@ struct RubricTimingCutsEditorSheet: View {
         let cutCount = max(levels.count - 1, 1)
         let existing = timing.cuts.map { RubricTimingFormat.inputText($0.doubleValue) }
         _lowerIsBetter = State(initialValue: timing.lowerIsBetter)
+        _progressive = State(initialValue: timing.progressive)
         _cutTexts = State(initialValue: Array((existing + Array(repeating: "", count: cutCount)).prefix(cutCount)))
     }
 
@@ -252,7 +266,11 @@ struct RubricTimingCutsEditorSheet: View {
               zip(parsedValues, parsedValues.dropFirst()).allSatisfy({ $0 < $1 }) else {
             return nil
         }
-        return RubricTiming(lowerIsBetter: lowerIsBetter, cuts: parsedValues.map { KotlinDouble(value: $0) })
+        return RubricTiming(
+            lowerIsBetter: lowerIsBetter,
+            cuts: parsedValues.map { KotlinDouble(value: $0) },
+            progressive: progressive
+        )
     }
 
     private var stepSeconds: Double {
@@ -272,6 +290,7 @@ struct RubricTimingCutsEditorSheet: View {
                         Text("Más tiempo").tag(false)
                     }
                     .pickerStyle(.segmented)
+                    Toggle("Escala progresiva", isOn: $progressive)
                 } header: {
                     Text(criterionTitle)
                 }
@@ -320,7 +339,7 @@ struct RubricTimingCutsEditorSheet: View {
                 }
 
                 if let previewTiming {
-                    Section("Así quedan los niveles") {
+                    Section {
                         let matchedRank = currentMeasuredSeconds.map { Int(previewTiming.rankFor(value: $0)) }
                         ForEach(Array(levels.enumerated().reversed()), id: \.element.id) { rank, level in
                             HStack(spacing: 8) {
@@ -337,6 +356,12 @@ struct RubricTimingCutsEditorSheet: View {
                                         .accessibilityLabel("Nivel actual con estos cortes")
                                 }
                             }
+                        }
+                    } header: {
+                        Text("Así quedan los niveles")
+                    } footer: {
+                        if previewTiming.progressive {
+                            progressiveFooter(for: previewTiming)
                         }
                     }
                 }
@@ -371,6 +396,22 @@ struct RubricTimingCutsEditorSheet: View {
         #if os(macOS)
         .frame(minWidth: 380, idealWidth: 420, minHeight: 420)
         #endif
+    }
+
+    private func progressiveFooter(for timing: RubricTiming) -> some View {
+        let cuts = timing.cuts.map { $0.doubleValue }
+        let first = cuts.first.map { RubricTimingFormat.display($0) } ?? ""
+        let last = cuts.last.map { RubricTimingFormat.display($0) } ?? ""
+        let base = timing.lowerIsBetter
+            ? "Nota proporcional entre \(first) (máxima) y \(last) (mínima). Al guardar se recalculan los alumnos ya cronometrados."
+            : "Nota proporcional entre \(first) (mínima) y \(last) (máxima). Al guardar se recalculan los alumnos ya cronometrados."
+        if let current = currentMeasuredSeconds,
+           let fraction = timing.scoreFractionFor(value: current, levels: levels)?.doubleValue {
+            let timeText = RubricTimingFormat.display(current)
+            let scoreText = (fraction * 10.0).formatted(.number.precision(.fractionLength(2)).locale(Locale(identifier: "es_ES")))
+            return Text("Con \(timeText) → \(scoreText) / 10. \(base)")
+        }
+        return Text(base)
     }
 
     private func nudge(index: Int, delta: Double) {

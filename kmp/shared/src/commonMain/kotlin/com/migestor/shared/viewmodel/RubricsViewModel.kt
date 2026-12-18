@@ -284,7 +284,6 @@ class RubricsViewModel(
             }
             state.copy(levels = state.levels + newLevel, criteria = newCriteria)
         }
-        recalculateEqualWeights()
     }
 
     fun removeLevel(index: Int) {
@@ -526,7 +525,9 @@ class RubricsViewModel(
                 mode = RubricMode.BUILDER
             )
         }
-        recalculateEqualWeights()
+        if (stateCriteria.all { it.weight <= 0.0 }) {
+            recalculateEqualWeights()
+        }
     }
 
     fun deleteRubric(rubricId: Long) {

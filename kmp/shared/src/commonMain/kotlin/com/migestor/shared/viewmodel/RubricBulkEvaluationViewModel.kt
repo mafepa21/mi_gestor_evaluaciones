@@ -42,6 +42,7 @@ class RubricBulkEvaluationViewModel(
 ) {
     private val _uiState = MutableStateFlow(BulkRubricEvaluationUiState())
     val uiState: StateFlow<BulkRubricEvaluationUiState> = _uiState.asStateFlow()
+    private var measuredValuesByStudent: Map<Long, Map<Long, Double>> = emptyMap()
 
     init {
         scope.launch {
@@ -174,13 +175,17 @@ class RubricBulkEvaluationViewModel(
         val rubricCriterionIds = rubricDetail.criteria.map { it.criterion.id }.toSet()
         val studentIds = students.map { it.id }
 
-        val evaluationAssessmentsByStudent: Map<Long, Map<Long, Long>> = if (studentIds.isEmpty()) {
-            emptyMap()
+        val rawRows = if (studentIds.isEmpty()) {
+            emptyList()
         } else {
             rubricsRepository.listRubricAssessmentsForStudents(studentIds, evaluationId)
                 .filter { it.evaluationId == evaluationId && it.criterionId in rubricCriterionIds }
-                .groupBy { it.studentId }
-                .mapValues { (_, rows) -> rows.associate { it.criterionId to it.levelId } }
+        }
+        val rowsByStudent = rawRows.groupBy { it.studentId }
+        val evaluationAssessmentsByStudent: Map<Long, Map<Long, Long>> = rowsByStudent
+            .mapValues { (_, rows) -> rows.associate { it.criterionId to it.levelId } }
+        measuredValuesByStudent = rowsByStudent.mapValues { (_, rows) ->
+            rows.mapNotNull { row -> row.measuredValue?.let { row.criterionId to it } }.toMap()
         }
 
         val cellGradeResolver: (suspend (Long) -> Grade?)? = if (columnId != null && studentIds.isNotEmpty()) {
@@ -200,7 +205,11 @@ class RubricBulkEvaluationViewModel(
             }
             if (studentAssessments.isNotEmpty()) {
                 assessments[student.id] = studentAssessments
-                scores[student.id] = calculateScoreForAssessment(rubricDetail, studentAssessments)
+                scores[student.id] = calculateScoreForAssessment(
+                    rubricDetail,
+                    studentAssessments,
+                    measuredValuesByStudent[student.id].orEmpty()
+                )
             }
         }
         return assessments to scores
@@ -239,7 +248,11 @@ class RubricBulkEvaluationViewModel(
             studentAssessments[criterionId] = levelId
             
             val newAssessments = state.assessments + (studentId to studentAssessments)
-            val newScore = calculateScoreForAssessment(state.rubricDetail, studentAssessments)
+            val newScore = calculateScoreForAssessment(
+                state.rubricDetail,
+                studentAssessments,
+                measuredValuesByStudent[studentId].orEmpty()
+            )
             val newScores = state.scores + (studentId to newScore)
             
             state.copy(assessments = newAssessments, scores = newScores, isSaveSuccessful = false)
@@ -257,7 +270,11 @@ class RubricBulkEvaluationViewModel(
                 val studentAssessments = updatedAssessments[studentId]?.toMutableMap() ?: mutableMapOf()
                 studentAssessments[criterionId] = levelId
                 updatedAssessments[studentId] = studentAssessments
-                updatedScores[studentId] = calculateScoreForAssessment(state.rubricDetail, studentAssessments)
+                updatedScores[studentId] = calculateScoreForAssessment(
+                    state.rubricDetail,
+                    studentAssessments,
+                    measuredValuesByStudent[studentId].orEmpty()
+                )
             }
             state.copy(assessments = updatedAssessments, scores = updatedScores, isSaveSuccessful = false)
         }
@@ -275,7 +292,11 @@ class RubricBulkEvaluationViewModel(
         val copied = _uiState.value.copiedAssessment ?: return
         _uiState.update { state ->
             val newAssessments = state.assessments + (studentId to copied)
-            val newScore = calculateScoreForAssessment(state.rubricDetail, copied)
+            val newScore = calculateScoreForAssessment(
+                state.rubricDetail,
+                copied,
+                measuredValuesByStudent[studentId].orEmpty()
+            )
             val newScores = state.scores + (studentId to newScore)
             state.copy(assessments = newAssessments, scores = newScores, isSaveSuccessful = false)
         }
@@ -490,9 +511,13 @@ class RubricBulkEvaluationViewModel(
         }
     }
 
-    private fun calculateScoreForAssessment(rubricDetail: RubricDetail?, assessments: Map<Long, Long>): Double {
+    private fun calculateScoreForAssessment(
+        rubricDetail: RubricDetail?,
+        assessments: Map<Long, Long>,
+        measuredValues: Map<Long, Double> = emptyMap(),
+    ): Double {
         if (rubricDetail == null) return 0.0
-        val score = rubricDetail.calculateScore(assessments)
+        val score = rubricDetail.calculateScore(assessments, measuredValues)
         return kotlin.math.round(score * 100) / 100.0
     }
 

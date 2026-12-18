@@ -56,13 +56,22 @@ extension NotebookModuleView {
                     }
                     let previous = try await repo.listRubricAssessments(studentId: pair.target, evaluationId: targetEvaluationId)
                     let levels = Dictionary(source.map { ($0.criterionId, $0.levelId) }, uniquingKeysWith: { _, last in last })
-                    try await saveRubricLevels(levels, studentId: pair.target, classId: classId, column: column, evaluationId: targetEvaluationId)
+                    let measured = Self.measuredValues(from: source)
+                    try await saveRubricLevels(
+                        levels,
+                        measuredValues: measured,
+                        studentId: pair.target,
+                        classId: classId,
+                        column: column,
+                        evaluationId: targetEvaluationId
+                    )
                     changes.append(NotebookCellUndoChange(
                         studentId: pair.target,
                         column: column,
                         previousValue: "",
                         previousDisplayLabel: nil,
-                        rubricSnapshot: Dictionary(previous.map { ($0.criterionId, $0.levelId) }, uniquingKeysWith: { _, last in last })
+                        rubricSnapshot: Dictionary(previous.map { ($0.criterionId, $0.levelId) }, uniquingKeysWith: { _, last in last }),
+                        rubricMeasuredSnapshot: Self.measuredValues(from: previous)
                     ))
                     reloadNotebookRow(pair.target)
                 } catch {
@@ -81,10 +90,18 @@ extension NotebookModuleView {
         }
     }
 
-    /// Guarda los niveles y la nota resultante en la celda, como la evaluación individual.
+    private static func measuredValues(from assessments: [RubricAssessment]) -> [Int64: Double] {
+        Dictionary(
+            assessments.compactMap { row in row.measuredValue.map { (row.criterionId, $0.doubleValue) } },
+            uniquingKeysWith: { _, last in last }
+        )
+    }
+
+    /// Guarda los niveles, sus tiempos medidos y la nota resultante en la celda, como la evaluación individual.
     @MainActor
     func saveRubricLevels(
         _ levels: [Int64: Int64],
+        measuredValues: [Int64: Double] = [:],
         studentId: Int64,
         classId: Int64,
         column: NotebookColumnDefinition,
@@ -103,10 +120,24 @@ extension NotebookModuleView {
                 deviceId: bridge.localDeviceId,
                 syncVersion: 1
             )
+            try await repo.saveRubricAssessmentMeasurement(
+                studentId: studentId,
+                evaluationId: evaluationId,
+                criterionId: criterionId,
+                measuredValue: measuredValues[criterionId].map { KotlinDouble(value: $0) }
+            )
             score = result?.doubleValue ?? score
         }
-        guard let score else { return }
         let saved = try await repo.listRubricAssessments(studentId: studentId, evaluationId: evaluationId)
+        let savedMeasured = Self.measuredValues(from: saved)
+        if !savedMeasured.isEmpty,
+           let rubricId = column.rubricId?.int64Value,
+           let detail = try? await repo.getRubricDetail(rubricId: rubricId) {
+            let selMap = Dictionary(uniqueKeysWithValues: saved.map { (KotlinLong(value: $0.criterionId), KotlinLong(value: $0.levelId)) })
+            let measMap = Dictionary(uniqueKeysWithValues: savedMeasured.map { (KotlinLong(value: $0.key), KotlinDouble(value: $0.value)) })
+            score = (detail.calculateScore(selectedLevelIds: selMap, measuredValues: measMap) * 100.0).rounded() / 100.0
+        }
+        guard let score else { return }
         let selections = saved.map { "\($0.criterionId):\($0.levelId)" }.sorted().joined(separator: ",")
         try await bridge.container.notebookRepository.upsertGrade(
             classId: classId,
@@ -166,7 +197,8 @@ extension NotebookModuleView {
                         column: column,
                         previousValue: "",
                         previousDisplayLabel: nil,
-                        rubricSnapshot: Dictionary(previous.map { ($0.criterionId, $0.levelId) }, uniquingKeysWith: { _, last in last })
+                        rubricSnapshot: Dictionary(previous.map { ($0.criterionId, $0.levelId) }, uniquingKeysWith: { _, last in last }),
+                        rubricMeasuredSnapshot: Self.measuredValues(from: previous)
                     ))
                     reloadNotebookRow(studentId)
                 } catch {
@@ -217,7 +249,14 @@ extension NotebookModuleView {
                             )
                         }
                     }
-                    try? await saveRubricLevels(snapshot, studentId: change.studentId, classId: classId, column: change.column, evaluationId: evaluationId)
+                    try? await saveRubricLevels(
+                        snapshot,
+                        measuredValues: change.rubricMeasuredSnapshot ?? [:],
+                        studentId: change.studentId,
+                        classId: classId,
+                        column: change.column,
+                        evaluationId: evaluationId
+                    )
                 }
                 reloadNotebookRow(change.studentId)
             }
